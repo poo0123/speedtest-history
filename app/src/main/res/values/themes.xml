@@ -1,0 +1,16 @@
+<resources>
+    <style name="Theme.SpeedHistory" parent="Theme.Material3.DayNight.NoActionBar">
+        <item name="colorPrimary">#1558B0</item>
+        <item name="colorOnPrimary">#FFFFFF</item>
+        <item name="colorPrimaryContainer">#D6E3FF</item>
+        <item name="colorOnPrimaryContainer">#001B3E</item>
+        <item name="colorSecondaryContainer">#D8E3F8</item>
+        <item name="colorOnSecondaryContainer">#111C2B</item>
+    </style>
+    <style name="Theme.SpeedHistory.Transparent" parent="Theme.SpeedHistory">
+        <item name="android:windowIsTranslucent">true</item>
+        <item name="android:windowBackground">@android:color/transparent</item>
+        <item name="android:windowNoTitle">true</item>
+        <item name="android:backgroundDimEnabled">false</item>
+    </style>
+</resources>

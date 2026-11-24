@@ -1,0 +1,10 @@
+<resources>
+    <style name="Theme.SpeedHistory" parent="Theme.Material3.DayNight.NoActionBar">
+        <item name="colorPrimary">#A9C7FF</item>
+        <item name="colorOnPrimary">#003063</item>
+        <item name="colorPrimaryContainer">#00468C</item>
+        <item name="colorOnPrimaryContainer">#D6E3FF</item>
+        <item name="colorSecondaryContainer">#3C4758</item>
+        <item name="colorOnSecondaryContainer">#D8E3F8</item>
+    </style>
+</resources>

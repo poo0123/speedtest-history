@@ -1,0 +1,8 @@
+<resources>
+    <color name="speed_red">#E53935</color>
+    <color name="speed_orange">#FB8C00</color>
+    <color name="speed_yellow">#FBC02D</color>
+    <color name="speed_lightgreen">#7CB342</color>
+    <color name="speed_green">#2E7D32</color>
+    <color name="launcher_bg">#0D47A1</color>
+</resources>
