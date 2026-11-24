@@ -128,6 +128,7 @@ class MainActivity : AppCompatActivity() {
                     prefs.edit { putBoolean("chips", b.chipRows.isVisible) }
                 }
                 R.id.action_howto -> showHowTo()
+                R.id.action_brands -> showBrandRules()
                 R.id.action_net_lookup -> {
                     val on = !it.isChecked
                     it.isChecked = on
@@ -504,7 +505,8 @@ class MainActivity : AppCompatActivity() {
 
     /** キャリアを手動で設定。同じネットワークの結果にもまとめて適用し、今後の取り込みでも使う */
     private fun changeCarrier(r: SpeedResult) {
-        val choices = (CarrierGuess.MAJOR + listOf(CarrierGuess.WIFI, CarrierGuess.UNKNOWN, "その他（入力）…")).toTypedArray()
+        val choices = (CarrierGuess.MAJOR + CarrierGuess.BRANDS.values.flatten() +
+            listOf(CarrierGuess.WIFI, CarrierGuess.UNKNOWN, "その他（入力）…")).toTypedArray()
         MaterialAlertDialogBuilder(this).setTitle("キャリアを選択（現在：${r.carrier}）")
             .setItems(choices) { _, which ->
                 if (which == choices.lastIndex) {
@@ -520,6 +522,111 @@ class MainActivity : AppCompatActivity() {
                         .setNegativeButton("キャンセル", null).show()
                 } else applyCarrier(r, choices[which])
             }
+            .setNegativeButton("キャンセル", null).show()
+    }
+
+    // ---------------------------------------------------------------- サブブランドの期間ルール
+
+    private val dayFmt get() = SimpleDateFormat("yyyy/MM/dd", Locale.JAPAN)
+
+    /** 設定済みのルール一覧（タップで削除）と追加 */
+    private fun showBrandRules() {
+        lifecycleScope.launch {
+            val rules = withContext(Dispatchers.IO) { db.brandRules() }
+            val dlg = MaterialAlertDialogBuilder(this@MainActivity)
+                .setTitle("サブブランド（povo・ahamo など）")
+                .setPositiveButton("追加") { _, _ -> addBrandRule() }
+                .setNegativeButton("閉じる", null)
+            if (rules.isEmpty()) {
+                dlg.setMessage(
+                    "povo・UQ mobile は au と、ahamo・irumo は docomo と、LINEMO・Y!mobile は SoftBank と同じ回線を使うため、" +
+                        "IPアドレスからは見分けられません。\n\n使っていた期間を指定すると、その期間の結果をサブブランド名で表示します（あとから取り込む結果にも適用）。"
+                )
+            } else {
+                val labels = rules.map { r ->
+                    val end = if (r.endMs == Long.MAX_VALUE) "現在" else dayFmt.format(r.endMs - 1)
+                    "${r.brand}　（${r.parent} の ${dayFmt.format(r.startMs)}〜$end）"
+                }.toTypedArray()
+                dlg.setItems(labels) { _, which -> confirmDeleteBrandRule(rules[which]) }
+            }
+            dlg.show()
+        }
+    }
+
+    private fun addBrandRule() {
+        val parents = CarrierGuess.BRANDS.keys.toTypedArray()
+        MaterialAlertDialogBuilder(this).setTitle("どのキャリアの結果？（親会社）")
+            .setItems(parents) { _, p ->
+                val parent = parents[p]
+                val brands = (CarrierGuess.BRANDS[parent].orEmpty() + "その他（入力）…").toTypedArray()
+                MaterialAlertDialogBuilder(this).setTitle("使っていたブランド")
+                    .setItems(brands) { _, b ->
+                        if (b == brands.lastIndex) askText("ブランド名", "例：mineo、日本通信SIM") { pickBrandPeriod(parent, it) }
+                        else pickBrandPeriod(parent, brands[b])
+                    }.show()
+            }.show()
+    }
+
+    /** 開始日 → 終了日（または今も使っている）を選んでルールを保存 */
+    private fun pickBrandPeriod(parent: String, brand: String) {
+        lifecycleScope.launch {
+            val range = withContext(Dispatchers.IO) { db.dateRange(parent) }
+            val cal = java.util.Calendar.getInstance().apply { timeInMillis = range?.first ?: System.currentTimeMillis() }
+            toast("$brand を使い始めた日を選んでください")
+            android.app.DatePickerDialog(this@MainActivity, { _, y, m, d ->
+                val start = startOfDay(y, m, d)
+                MaterialAlertDialogBuilder(this@MainActivity).setTitle("$brand の終了日")
+                    .setItems(arrayOf("今も使っている", "終了日を選ぶ")) { _, w ->
+                        if (w == 0) saveBrandRule(parent, brand, start, Long.MAX_VALUE)
+                        else {
+                            val c2 = java.util.Calendar.getInstance()
+                            android.app.DatePickerDialog(this@MainActivity, { _, y2, m2, d2 ->
+                                val end = startOfDay(y2, m2, d2) + 24 * 3600 * 1000L // その日の終わりまで
+                                if (end <= start) toast("終了日は開始日より後にしてください")
+                                else saveBrandRule(parent, brand, start, end)
+                            }, c2.get(java.util.Calendar.YEAR), c2.get(java.util.Calendar.MONTH), c2.get(java.util.Calendar.DAY_OF_MONTH)).show()
+                        }
+                    }.show()
+            }, cal.get(java.util.Calendar.YEAR), cal.get(java.util.Calendar.MONTH), cal.get(java.util.Calendar.DAY_OF_MONTH)).show()
+        }
+    }
+
+    private fun startOfDay(y: Int, m: Int, d: Int) = java.util.Calendar.getInstance().apply {
+        clear(); set(y, m, d, 0, 0, 0)
+    }.timeInMillis
+
+    private fun saveBrandRule(parent: String, brand: String, start: Long, end: Long) {
+        lifecycleScope.launch {
+            val n = withContext(Dispatchers.IO) {
+                db.addBrandRule(ResultDb.BrandRule(parent = parent, brand = brand, startMs = start, endMs = end))
+                db.applyBrandRules()
+            }
+            Log.i(TAG, "brand rule $brand ($parent) ${dayFmt.format(start)}- -> brand rows=$n")
+            toast("$parent の結果のうち期間内のものを「$brand」にしました（サブブランド合計 ${n}件）")
+            refresh()
+        }
+    }
+
+    private fun confirmDeleteBrandRule(r: ResultDb.BrandRule) {
+        MaterialAlertDialogBuilder(this).setTitle("このルールを削除しますか？")
+            .setMessage("「${r.brand}」の表示をやめて、${r.parent} に戻します。")
+            .setPositiveButton("削除") { _, _ ->
+                lifecycleScope.launch {
+                    withContext(Dispatchers.IO) { db.deleteBrandRule(r.id); db.applyBrandRules() }
+                    refresh()
+                }
+            }
+            .setNegativeButton("キャンセル", null).show()
+    }
+
+    private fun askText(title: String, hint: String, onOk: (String) -> Unit) {
+        val edit = EditText(this).apply { setSingleLine(); this.hint = hint }
+        val box = FrameLayout(this).apply {
+            val p = (20 * resources.displayMetrics.density).toInt()
+            setPadding(p, p / 2, p, 0); addView(edit)
+        }
+        MaterialAlertDialogBuilder(this).setTitle(title).setView(box)
+            .setPositiveButton("OK") { _, _ -> edit.text.toString().trim().takeIf { it.isNotEmpty() }?.let(onOk) }
             .setNegativeButton("キャンセル", null).show()
     }
 

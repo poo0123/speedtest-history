@@ -82,6 +82,8 @@ object CarrierResolver {
                 }
                 if (todo.isNotEmpty()) updated += db.applyNetMaps()
             }
+            // 最後にサブブランド（povo・ahamo など）の期間ルールを当てる
+            db.applyBrandRules()
             updated
         }
     }

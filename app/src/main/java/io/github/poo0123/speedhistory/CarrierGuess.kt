@@ -22,6 +22,14 @@ object CarrierGuess {
 
     val MAJOR = listOf(DOCOMO, KDDI, RAKUTEN, SOFTBANK)
 
+    /** 親会社と同じ回線・IPを使うサブブランド（IPでは見分けられないので期間ルールで指定する） */
+    val BRANDS: Map<String, List<String>> = linkedMapOf(
+        KDDI to listOf("povo", "UQ mobile"),
+        DOCOMO to listOf("ahamo", "irumo", "eximo"),
+        SOFTBANK to listOf("LINEMO", "Y!mobile"),
+        RAKUTEN to emptyList(),
+    )
+
     private class Range(val start: BigInteger, val end: BigInteger, val org: String)
 
     private fun r(start: String, end: String, org: String) =

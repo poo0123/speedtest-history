@@ -58,6 +58,13 @@ object SpeedStyle {
         CarrierGuess.RAKUTEN -> CarrierTag("楽", 0xFF7B1FA2.toInt())      // 紫
         CarrierGuess.SOFTBANK -> CarrierTag("SB", 0xFF37474F.toInt())    // 黒灰
         CarrierGuess.WIFI -> CarrierTag("Wi", 0xFF1565C0.toInt())        // 青
+        "povo" -> CarrierTag("po", 0xFF212121.toInt())
+        "UQ mobile" -> CarrierTag("UQ", 0xFFD81B60.toInt())
+        "ahamo" -> CarrierTag("ah", 0xFF00897B.toInt())
+        "irumo" -> CarrierTag("ir", 0xFFAD1457.toInt())
+        "eximo" -> CarrierTag("ex", 0xFF880E4F.toInt())
+        "LINEMO" -> CarrierTag("LM", 0xFF00A040.toInt())
+        "Y!mobile" -> CarrierTag("Y!", 0xFFB71C1C.toInt())
         else -> CarrierTag(carrier.take(2).ifBlank { "?" }, 0xFF616161.toInt())
     }
 

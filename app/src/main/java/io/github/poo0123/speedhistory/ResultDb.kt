@@ -7,7 +7,7 @@ import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
 import java.util.Calendar
 
-class ResultDb(context: Context, name: String = "speed_history.db") : SQLiteOpenHelper(context, name, null, 3) {
+class ResultDb(context: Context, name: String = "speed_history.db") : SQLiteOpenHelper(context, name, null, 4) {
 
     override fun onCreate(db: SQLiteDatabase) {
         db.execSQL(
@@ -37,6 +37,20 @@ class ResultDb(context: Context, name: String = "speed_history.db") : SQLiteOpen
         db.execSQL("CREATE INDEX idx_results_carrier ON results(carrier)")
         db.execSQL("CREATE INDEX idx_results_source ON results(source_id)")
         createV3(db)
+        createV4(db)
+    }
+
+    /**
+     * v4: サブブランド（povo・ahamo など）を期間で指定するルール。
+     * IP では親会社（au・docomo など）までしか分からないため、使っていた期間をユーザーが指定する。
+     * base_carrier はルールで置き換える前の元のキャリア（ルールを消したら戻す）。
+     */
+    private fun createV4(db: SQLiteDatabase) {
+        db.execSQL("ALTER TABLE results ADD COLUMN base_carrier TEXT NOT NULL DEFAULT ''")
+        db.execSQL(
+            "CREATE TABLE IF NOT EXISTS brand_rule (id INTEGER PRIMARY KEY AUTOINCREMENT, parent TEXT NOT NULL, " +
+                "brand TEXT NOT NULL, start_ms INTEGER NOT NULL, end_ms INTEGER NOT NULL)"
+        )
     }
 
     /** v3: ネットワーク（IPの先頭部分）とキャリアの対応表 */
@@ -57,6 +71,7 @@ class ResultDb(context: Context, name: String = "speed_history.db") : SQLiteOpen
             db.execSQL("ALTER TABLE results ADD COLUMN net_prefix TEXT NOT NULL DEFAULT ''")
             createV3(db)
         }
+        if (oldVersion < 4) createV4(db)
     }
 
     /**
@@ -110,8 +125,56 @@ class ResultDb(context: Context, name: String = "speed_history.db") : SQLiteOpen
         writableDatabase.update("results", ContentValues().apply { put("memo", memo) }, "id=?", arrayOf(id.toString()))
     }
 
+    /** 手動でキャリアを決めた行は、サブブランドのルールの対象から外す（base_carrier を空に） */
     fun updateCarrier(id: Long, carrier: String) {
-        writableDatabase.update("results", ContentValues().apply { put("carrier", carrier) }, "id=?", arrayOf(id.toString()))
+        writableDatabase.update("results", ContentValues().apply { put("carrier", carrier); put("base_carrier", "") }, "id=?", arrayOf(id.toString()))
+    }
+
+    // ---------------------------------------------------------------- サブブランドの期間ルール
+
+    /** endMs = Long.MAX_VALUE は「今も使っている」 */
+    data class BrandRule(val id: Long = 0, val parent: String, val brand: String, val startMs: Long, val endMs: Long)
+
+    fun brandRules(): List<BrandRule> = readableDatabase.rawQuery(
+        "SELECT id, parent, brand, start_ms, end_ms FROM brand_rule ORDER BY parent, start_ms", null
+    ).use { c -> buildList { while (c.moveToNext()) add(BrandRule(c.getLong(0), c.getString(1), c.getString(2), c.getLong(3), c.getLong(4))) } }
+
+    fun addBrandRule(r: BrandRule): Long = writableDatabase.insert("brand_rule", null, ContentValues().apply {
+        put("parent", r.parent); put("brand", r.brand); put("start_ms", r.startMs); put("end_ms", r.endMs)
+    })
+
+    fun deleteBrandRule(id: Long) {
+        writableDatabase.delete("brand_rule", "id=?", arrayOf(id.toString()))
+    }
+
+    /** 親キャリアの結果がある期間（最初と最後の測定日時）。ルール追加時の初期値に使う */
+    fun dateRange(carrier: String): Pair<Long, Long>? = readableDatabase.rawQuery(
+        "SELECT MIN(timestamp), MAX(timestamp), COUNT(*) FROM results WHERE carrier=? OR base_carrier=?", arrayOf(carrier, carrier)
+    ).use { c -> if (c.moveToFirst() && c.getInt(2) > 0) c.getLong(0) to c.getLong(1) else null }
+
+    /**
+     * ルールをすべて当て直す。いったん元のキャリアに戻してから、期間に入る親キャリアの結果をサブブランド名にする。
+     * 戻り値：サブブランドになっている結果の件数
+     */
+    fun applyBrandRules(): Int {
+        val db = writableDatabase
+        var n = 0
+        db.beginTransaction()
+        try {
+            db.execSQL("UPDATE results SET carrier=base_carrier, base_carrier='' WHERE base_carrier<>''")
+            for (r in brandRules()) {
+                db.compileStatement(
+                    "UPDATE results SET base_carrier=carrier, carrier=? WHERE carrier=? AND base_carrier='' AND timestamp>=? AND timestamp<?"
+                ).use { st ->
+                    st.bindString(1, r.brand); st.bindString(2, r.parent); st.bindLong(3, r.startMs); st.bindLong(4, r.endMs)
+                    n += st.executeUpdateDelete()
+                }
+            }
+            db.setTransactionSuccessful()
+        } finally {
+            db.endTransaction()
+        }
+        return n
     }
 
     // ---------------------------------------------------------------- ネットワークとキャリアの対応
@@ -155,7 +218,7 @@ class ResultDb(context: Context, name: String = "speed_history.db") : SQLiteOpen
             val forUnknownConn = if (user || m.carrier in CarrierGuess.MAJOR || m.carrier == CarrierGuess.UNKNOWN) m.carrier else CarrierGuess.WIFI
             for ((carrier, connCond) in listOf(m.carrier to "conn_type<>'不明'", forUnknownConn to "conn_type='不明'")) {
                 db.compileStatement(
-                    "UPDATE results SET carrier=?, isp=CASE WHEN isp='' THEN ? ELSE isp END " +
+                    "UPDATE results SET carrier=?, base_carrier='', isp=CASE WHEN isp='' THEN ? ELSE isp END " +
                         "WHERE net_prefix=? AND $mobileOnly AND $connCond$cond AND carrier<>?"
                 ).use { st ->
                     st.bindString(1, carrier); st.bindString(2, m.org); st.bindString(3, m.prefix); st.bindString(4, carrier)
