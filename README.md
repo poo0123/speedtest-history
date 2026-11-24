@@ -3,12 +3,19 @@
 Speedtest（Ookla）アプリで測った過去の結果を取り込み、キャリアや場所で検索したり、地図や統計で見比べたりできる Android アプリです。
 このアプリ自体には速度を測る機能はありません。測定は Speedtest（Ookla）アプリで行ってください。
 
+## ⬇️ ダウンロード
+
+### [SpeedtestHistory.apk をダウンロード](https://github.com/poo0123/speedtest-history/raw/main/SpeedtestHistory.apk)
+
+↑ スマホでこのリンクをタップすると、アプリ（APK）だけがダウンロードされます。
+
 ## インストール
-1. このページの `SpeedtestHistory.apk` をスマホでダウンロードします。
+1. 上のリンクから `SpeedtestHistory.apk` をダウンロードします。
 2. ダウンロードしたファイルをタップしてインストールします。
    「提供元不明のアプリ」の許可を求められたら、ダウンロードに使ったアプリ（Chrome など）に許可してください。
 
 対応：Android 8.0 以降
+新しい版も同じリンクから入れ直せば上書きで更新され、取り込んだデータはそのまま残ります。
 
 ## 結果の取り込み
 1. Speedtest（Ookla）アプリを開く
