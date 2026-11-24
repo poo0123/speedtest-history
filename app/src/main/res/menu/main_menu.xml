@@ -4,6 +4,7 @@
     <item android:id="@+id/action_howto" android:title="Ooklaから取り込む方法"/>
     <item android:id="@+id/action_import" android:title="CSVファイルを選んで取り込む"/>
     <item android:id="@+id/action_export" android:title="表示中の履歴をCSVに書き出す"/>
+    <item android:id="@+id/action_net_lookup" android:checkable="true" android:title="不明なキャリアをネットで調べる"/>
     <item android:id="@+id/action_reset_filter" android:title="検索条件をリセット"/>
     <item android:id="@+id/action_delete_all" android:title="すべての履歴を削除"/>
 </menu>

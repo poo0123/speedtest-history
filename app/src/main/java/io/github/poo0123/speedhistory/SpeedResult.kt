@@ -21,6 +21,8 @@ data class SpeedResult(
     val memo: String = "",
     /** 取り込み元の結果ID（Ookla の結果URL末尾の番号など）。重複判定に使う */
     val sourceId: String = "",
+    /** 測定時のネットワーク（外部IPの先頭部分。例 126.1.2.0/24）。キャリアの判定・手動設定に使う */
+    val netPrefix: String = "",
 ) {
     val hasLocation: Boolean get() = lat != null && lon != null
 }

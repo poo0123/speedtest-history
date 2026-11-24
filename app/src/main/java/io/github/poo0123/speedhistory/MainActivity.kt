@@ -70,6 +70,7 @@ class MainActivity : AppCompatActivity() {
     private var addressJob: Job? = null
     private val addressTried = HashSet<Long>()
     private var rebuildingChips = false
+    private var lastShownFilter: HistoryFilter? = null
 
     private var needFit = true
     private var focusId: Long? = null
@@ -127,6 +128,12 @@ class MainActivity : AppCompatActivity() {
                     prefs.edit { putBoolean("chips", b.chipRows.isVisible) }
                 }
                 R.id.action_howto -> showHowTo()
+                R.id.action_net_lookup -> {
+                    val on = !it.isChecked
+                    it.isChecked = on
+                    prefs.edit { putBoolean(NetLookup.PREF_KEY, on) }
+                    if (on) resolveCarriers(showToast = true)
+                }
                 R.id.action_import -> importLauncher.launch(arrayOf("text/*", "application/csv", "application/vnd.ms-excel", "application/octet-stream"))
                 R.id.action_export -> exportLauncher.launch("speedtest_history_${SimpleDateFormat("yyyyMMdd_HHmm", Locale.US).format(Date())}.csv")
                 R.id.action_reset_filter -> resetFilter()
@@ -142,11 +149,23 @@ class MainActivity : AppCompatActivity() {
         b.historyList.adapter = adapter
 
         b.chipRows.isVisible = prefs.getBoolean("chips", true)
+        b.toolbar.menu.findItem(R.id.action_net_lookup).isChecked = NetLookup.enabled(this)
         b.bottomNav.setOnItemSelectedListener { showTab(it.itemId); true }
         applyLayoutMode()
 
         refresh()
         handleIncoming(intent)
+        resolveCarriers(showToast = false)
+    }
+
+    /** 「不明」のキャリアを、記憶した設定と登録情報の調査で埋める（バックグラウンド） */
+    private fun resolveCarriers(showToast: Boolean) {
+        lifecycleScope.launch {
+            val n = runCatching { CarrierResolver.resolve(this@MainActivity) }.getOrDefault(0)
+            Log.i(TAG, "carrier resolve updated=$n")
+            if (n > 0) refresh()
+            if (showToast) toast(if (n > 0) "${n}件のキャリアを判定しました" else "新たに判定できたキャリアはありませんでした")
+        }
     }
 
     /** Fold の開閉や回転（Activity は作り直さず、検索条件を保ったまま配置だけ変える） */
@@ -159,6 +178,9 @@ class MainActivity : AppCompatActivity() {
         val wide = resources.configuration.screenWidthDp >= 600
         val changed = wide != isWide
         isWide = wide
+        // 横向きのスマホなど高さが足りないときは、チップ欄を畳んで一覧の場所を確保する（絞り込みボタンで開ける）
+        if (changed) b.chipRows.isVisible =
+            if (wide && resources.configuration.screenHeightDp < 520) false else prefs.getBoolean("chips", true)
         b.bottomNav.menu.findItem(R.id.nav_map).isVisible = !wide
         b.bottomNav.menu.findItem(R.id.nav_history).title = if (wide) "履歴・地図" else "履歴"
         var tab = b.bottomNav.selectedItemId
@@ -166,7 +188,6 @@ class MainActivity : AppCompatActivity() {
         if (!wide && changed && wasOnMap && tab == R.id.nav_history) tab = R.id.nav_map
         if (!wide || tab == R.id.nav_stats) wasOnMap = false
         if (b.bottomNav.selectedItemId != tab) b.bottomNav.selectedItemId = tab else showTab(tab)
-        if (changed) needFit = true
         Log.i(TAG, "layout mode wide=$wide width=${resources.configuration.screenWidthDp}dp")
     }
 
@@ -312,9 +333,9 @@ class MainActivity : AppCompatActivity() {
             this.text = text
         }
 
+    /** 絞り込みを変えても地図の位置・拡大率はそのまま（全体を見るときは「全件表示」ボタン） */
     private fun updateFilter(f: HistoryFilter) {
         filter = f
-        needFit = true
         refresh()
     }
 
@@ -323,7 +344,6 @@ class MainActivity : AppCompatActivity() {
         b.searchEdit.setText("")
         (0 until b.periodChips.childCount).map { b.periodChips.getChildAt(it) }
             .firstOrNull { it.tag == Period.ALL }?.let { (it as Chip).isChecked = true }
-        needFit = true
         refresh()
     }
 
@@ -348,7 +368,7 @@ class MainActivity : AppCompatActivity() {
         val all = newChip(group, "すべて").apply { isChecked = selected.isEmpty() }
         all.setOnCheckedChangeListener { _, checked ->
             if (rebuildingChips) return@setOnCheckedChangeListener
-            if (checked) { apply(emptySet()); needFit = true; refresh() } else if (current().isEmpty()) all.isChecked = true
+            if (checked) { apply(emptySet()); refresh() } else if (current().isEmpty()) all.isChecked = true
         }
         group.addView(all)
         for ((name, count) in items) {
@@ -356,7 +376,6 @@ class MainActivity : AppCompatActivity() {
             chip.setOnCheckedChangeListener { _, checked ->
                 if (rebuildingChips) return@setOnCheckedChangeListener
                 apply(if (checked) current() + name else current() - name)
-                needFit = true
                 refresh()
             }
             group.addView(chip)
@@ -372,9 +391,22 @@ class MainActivity : AppCompatActivity() {
             val data = withContext(Dispatchers.IO) {
                 Snapshot(db.query(f), db.carrierCounts(), db.connTypeCounts(), db.count())
             }
+            // 選んでいたキャリア・回線の結果がなくなったら（キャリア変更・削除など）条件から外す
+            val pruned = f.copy(
+                carriers = f.carriers.filterTo(mutableSetOf()) { c -> data.carriers.any { it.first == c } },
+                connTypes = f.connTypes.filterTo(mutableSetOf()) { c -> data.conns.any { it.first == c } },
+            )
+            if (pruned != f && filter == f) {
+                filter = pruned
+                refresh()
+                return@launch
+            }
             results = data.list
             rebuildDynamicChips(data.carriers, data.conns)
-            adapter.submitList(data.list)
+            // 条件が変わったときは一覧を先頭に戻す（並べ替え後に新しい先頭が画面外に隠れないように）
+            val conditionChanged = f != lastShownFilter
+            lastShownFilter = f
+            adapter.submitList(data.list) { if (conditionChanged) b.historyList.scrollToPosition(0) }
             b.emptyText.isVisible = data.list.isEmpty()
             b.emptyText.text = if (data.total == 0) EMPTY_GUIDE else "条件に合う履歴がありません"
             b.summaryText.text = summary(data.list, data.total)
@@ -446,6 +478,7 @@ class MainActivity : AppCompatActivity() {
             appendLine("回線：${r.connType}")
             if (r.isp.isNotBlank()) appendLine("回線事業者：${r.isp}")
             if (r.server.isNotBlank()) appendLine("サーバー：${r.server}")
+            if (r.netPrefix.isNotBlank()) appendLine("ネットワーク：${r.netPrefix}")
             appendLine()
             if (r.address.isNotBlank()) appendLine("場所：${r.address}")
             if (r.hasLocation) appendLine("座標：%.6f, %.6f".format(Locale.US, r.lat, r.lon)) else appendLine("位置情報なし")
@@ -455,7 +488,11 @@ class MainActivity : AppCompatActivity() {
         val dlg = MaterialAlertDialogBuilder(this)
             .setTitle(dateFmt.format(r.timestamp))
             .setMessage(msg.trimEnd())
-            .setNeutralButton("メモ編集") { _, _ -> editMemo(r) }
+            .setNeutralButton("編集…") { _, _ ->
+                MaterialAlertDialogBuilder(this).setItems(arrayOf("メモを編集", "キャリアを変更")) { _, which ->
+                    if (which == 0) editMemo(r) else changeCarrier(r)
+                }.show()
+            }
             .setNegativeButton("削除") { _, _ -> confirmDelete(r) }
         if (r.hasLocation) dlg.setPositiveButton("地図で表示") { _, _ ->
             focusId = r.id
@@ -463,6 +500,59 @@ class MainActivity : AppCompatActivity() {
             else b.bottomNav.selectedItemId = if (isWide) R.id.nav_history else R.id.nav_map
         } else dlg.setPositiveButton("閉じる", null)
         dlg.show()
+    }
+
+    /** キャリアを手動で設定。同じネットワークの結果にもまとめて適用し、今後の取り込みでも使う */
+    private fun changeCarrier(r: SpeedResult) {
+        val choices = (CarrierGuess.MAJOR + listOf(CarrierGuess.WIFI, CarrierGuess.UNKNOWN, "その他（入力）…")).toTypedArray()
+        MaterialAlertDialogBuilder(this).setTitle("キャリアを選択（現在：${r.carrier}）")
+            .setItems(choices) { _, which ->
+                if (which == choices.lastIndex) {
+                    val edit = EditText(this).apply { setSingleLine(); hint = "例：IIJmio、mineo" }
+                    val box = FrameLayout(this).apply {
+                        val p = (20 * resources.displayMetrics.density).toInt()
+                        setPadding(p, p / 2, p, 0); addView(edit)
+                    }
+                    MaterialAlertDialogBuilder(this).setTitle("キャリア名").setView(box)
+                        .setPositiveButton("OK") { _, _ ->
+                            edit.text.toString().trim().takeIf { it.isNotEmpty() }?.let { applyCarrier(r, it) }
+                        }
+                        .setNegativeButton("キャンセル", null).show()
+                } else applyCarrier(r, choices[which])
+            }
+            .setNegativeButton("キャンセル", null).show()
+    }
+
+    private fun applyCarrier(r: SpeedResult, carrier: String) {
+        lifecycleScope.launch {
+            val same = if (r.netPrefix.isNotBlank() && CarrierGuess.isMobile(r.connType))
+                withContext(Dispatchers.IO) { db.countByPrefix(r.netPrefix) } else 0
+            if (same <= 1) {
+                withContext(Dispatchers.IO) { db.updateCarrier(r.id, carrier) }
+                refresh()
+                return@launch
+            }
+            MaterialAlertDialogBuilder(this@MainActivity)
+                .setTitle("同じ回線の結果にも適用しますか？")
+                .setMessage("この結果と同じネットワーク（${r.netPrefix}）で測った ${same}件をすべて「$carrier」にします。今後取り込む結果にも自動で使います。")
+                .setPositiveButton("${same}件に適用") { _, _ ->
+                    lifecycleScope.launch {
+                        val n = withContext(Dispatchers.IO) {
+                            db.saveNetMap(ResultDb.NetMap(r.netPrefix, r.isp, carrier, "user"))
+                            db.applyNetMaps()
+                        }
+                        toast("${n}件のキャリアを「$carrier」にしました")
+                        refresh()
+                    }
+                }
+                .setNeutralButton("この1件だけ") { _, _ ->
+                    lifecycleScope.launch {
+                        withContext(Dispatchers.IO) { db.updateCarrier(r.id, carrier) }
+                        refresh()
+                    }
+                }
+                .setNegativeButton("キャンセル", null).show()
+        }
     }
 
     private fun editMemo(r: SpeedResult) {
@@ -555,16 +645,26 @@ class MainActivity : AppCompatActivity() {
             setCompoundDrawablesRelativeWithIntrinsicBounds(sw, null, null, null)
             layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT)
         }
-        legend.addView(text("${metric.label}（${metric.unit}）", com.google.android.material.R.style.TextAppearance_Material3_LabelMedium))
+        // 見出しをタップで開閉（地図を広く使えるように。状態は記憶する）
+        val expanded = prefs.getBoolean("legend", true)
+        legend.addView(text("${metric.label}（${metric.unit}）" + if (expanded) "  ▲" else "  ▼ 凡例",
+            com.google.android.material.R.style.TextAppearance_Material3_LabelMedium))
+        legend.setOnClickListener {
+            prefs.edit { putBoolean("legend", !expanded) }
+            updateLegend(carriers)
+        }
+        if (!expanded) return
         for (band in SpeedStyle.bands(metric)) legend.addView(swatchRow(band.label, band.color))
         if (carriers.isNotEmpty()) {
             legend.addView(text("キャリア", com.google.android.material.R.style.TextAppearance_Material3_LabelMedium).apply {
                 setPadding(0, (6 * d).toInt(), 0, 0)
             })
-            for (c in carriers) {
+            // 多い順に6つまで。残りはまとめる（凡例が地図を覆わないように）
+            for (c in carriers.take(6)) {
                 val tag = SpeedStyle.carrierTag(c)
                 legend.addView(swatchRow(c, tag.color, tag.label))
             }
+            if (carriers.size > 6) legend.addView(text("ほか ${carriers.size - 6} 件", com.google.android.material.R.style.TextAppearance_Material3_BodySmall))
         }
     }
 
@@ -640,87 +740,162 @@ class MainActivity : AppCompatActivity() {
 
     // ---------------------------------------------------------------- 統計
 
-    /** 現在の検索条件に合う結果を、キャリア・回線・時間帯・エリア・月ごとに比較する */
+    private var statsMetric = Metric.DOWNLOAD
+
+    /** 現在の検索条件に合う結果を、キャリア・回線・時間帯・場所・月ごとに比べる */
     private fun renderStats() {
         val box = b.statsContainer
         box.removeAllViews()
         val list = results
+        val d = resources.displayMetrics.density
         if (list.isEmpty()) {
-            box.addView(text("条件に合う履歴がありません", com.google.android.material.R.style.TextAppearance_Material3_BodyMedium))
+            box.addView(text("条件に合う履歴がありません", com.google.android.material.R.style.TextAppearance_Material3_BodyLarge).apply {
+                gravity = Gravity.CENTER; setPadding(0, (48 * d).toInt(), 0, 0)
+            })
             return
         }
+
+        // 比べる指標の切り替え
+        box.addView(ChipGroup(this).apply {
+            isSingleSelection = true
+            isSelectionRequired = true
+            Metric.entries.forEach { m ->
+                addView(newChip(this, "${m.label}で比べる").apply {
+                    isChecked = m == statsMetric
+                    setOnCheckedChangeListener { _, checked -> if (checked && statsMetric != m) { statsMetric = m; renderStats() } }
+                })
+            }
+        })
+
+        // 全体のまとめ（大きな数字）
         val all = Stats.overall(list)
-        box.addView(text("${list.size}件（検索条件に連動）", com.google.android.material.R.style.TextAppearance_Material3_LabelLarge))
-        box.addView(text(
-            "下り 中央値 ${SpeedStyle.fmt(all.medDown)} / 平均 ${SpeedStyle.fmt(all.avgDown)} Mbps\n" +
-                "上り 中央値 ${SpeedStyle.fmt(all.medUp)} Mbps　Ping 中央値 ${SpeedStyle.fmt(all.medPing)} ms",
-            com.google.android.material.R.style.TextAppearance_Material3_BodyMedium
-        ))
-        section("キャリア別（タップで絞り込み）", Stats.byCarrier(list)) { g ->
+        box.addView(card {
+            addView(text("${list.size}件の中央値（絞り込み条件に連動）", com.google.android.material.R.style.TextAppearance_Material3_LabelMedium).apply {
+                setTextColor(muted())
+            })
+            addView(LinearLayout(context).apply {
+                orientation = LinearLayout.HORIZONTAL
+                setPadding(0, (8 * d).toInt(), 0, 0)
+                addView(bigNumber("下り", SpeedStyle.fmt(all.medDown), "Mbps", SpeedStyle.color(Metric.DOWNLOAD, all.medDown)))
+                addView(bigNumber("上り", SpeedStyle.fmt(all.medUp), "Mbps", SpeedStyle.color(Metric.UPLOAD, all.medUp)))
+                addView(bigNumber("Ping", SpeedStyle.fmt(all.medPing), "ms", SpeedStyle.color(Metric.PING, all.medPing)))
+            })
+        })
+
+        section("キャリア別", "タップするとそのキャリアで絞り込み", Stats.byCarrier(list)) { g ->
             updateFilter(filter.copy(carriers = setOf(g.label)))
             b.bottomNav.selectedItemId = R.id.nav_history
         }
-        section("回線別（タップで絞り込み）", Stats.byConn(list)) { g ->
+        section("回線別", "タップするとその回線で絞り込み", Stats.byConn(list)) { g ->
             updateFilter(filter.copy(connTypes = setOf(g.label)))
             b.bottomNav.selectedItemId = R.id.nav_history
         }
-        section("時間帯別", Stats.byHour(list), null)
-        val areas = Stats.byArea(list)
-        if (areas.isNotEmpty()) section("よく測る場所 上位${areas.size}（タップで地図表示）", areas) { g ->
+        section("時間帯別", null, Stats.byHour(list), null)
+        val areas = Stats.byArea(list, 10)
+        if (areas.isNotEmpty()) section("よく測る場所（上位${areas.size}）", "タップするとその場所を地図で表示", areas) { g ->
+            needFit = true // その場所に地図を合わせる
             b.searchEdit.setText(g.label)
             b.bottomNav.selectedItemId = if (isWide) R.id.nav_history else R.id.nav_map
         }
-        section("月ごとの推移", Stats.byMonth(list), null)
+        val months = Stats.byMonth(list)
+        section("月ごとの推移" + if (months.size > 12) "（直近12か月）" else "", null, months.take(12), null)
     }
 
-    private fun section(title: String, groups: List<Stats.Group>, onClick: ((Stats.Group) -> Unit)?) {
+    private fun Stats.Group.value(m: Metric) = when (m) {
+        Metric.DOWNLOAD -> medDown
+        Metric.UPLOAD -> medUp
+        Metric.PING -> medPing
+    }
+
+    /** 1つの比較表：名前と件数 ｜ 棒グラフ ｜ 中央値。一番良い値に★ */
+    private fun section(title: String, hint: String?, groups: List<Stats.Group>, onClick: ((Stats.Group) -> Unit)?) {
+        if (groups.isEmpty()) return
         val d = resources.displayMetrics.density
-        b.statsContainer.addView(text(title, com.google.android.material.R.style.TextAppearance_Material3_TitleSmall).apply {
-            setPadding(0, (20 * d).toInt(), 0, (6 * d).toInt())
-        })
-        val max = groups.maxOfOrNull { it.medDown }?.takeIf { it > 0 } ?: 1.0
-        for (g in groups) {
-            val row = LinearLayout(this).apply {
-                orientation = LinearLayout.VERTICAL
-                setPadding(0, (6 * d).toInt(), 0, (6 * d).toInt())
-                if (onClick != null) {
-                    isClickable = true
-                    val tv = android.util.TypedValue()
-                    theme.resolveAttribute(android.R.attr.selectableItemBackground, tv, true)
-                    setBackgroundResource(tv.resourceId)
-                    setOnClickListener { onClick(g) }
+        val m = statsMetric
+        val values = groups.map { it.value(m) }.filter { !it.isNaN() }
+        val max = values.maxOrNull()?.takeIf { it > 0 } ?: 1.0
+        val best = if (groups.size > 1) (if (m == Metric.PING) values.minOrNull() else values.maxOrNull()) else null
+        b.statsContainer.addView(card {
+            addView(text(title, com.google.android.material.R.style.TextAppearance_Material3_TitleMedium))
+            addView(text(
+                listOfNotNull("${m.label}の中央値（${m.unit}）", hint).joinToString("・"),
+                com.google.android.material.R.style.TextAppearance_Material3_BodySmall
+            ).apply { setTextColor(muted()); setPadding(0, 0, 0, (6 * d).toInt()) })
+            for (g in groups) {
+                val v = g.value(m)
+                val row = LinearLayout(context).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = Gravity.CENTER_VERTICAL
+                    minimumHeight = (48 * d).toInt()
+                    setPadding(0, (4 * d).toInt(), 0, (4 * d).toInt())
+                    if (onClick != null) {
+                        val tv = android.util.TypedValue()
+                        theme.resolveAttribute(android.R.attr.selectableItemBackground, tv, true)
+                        setBackgroundResource(tv.resourceId)
+                        setOnClickListener { onClick(g) }
+                    }
                 }
-            }
-            row.addView(LinearLayout(this).apply {
-                orientation = LinearLayout.HORIZONTAL
-                addView(text(g.label, com.google.android.material.R.style.TextAppearance_Material3_LabelLarge).apply {
-                    layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+                // 名前と件数
+                row.addView(LinearLayout(context).apply {
+                    orientation = LinearLayout.VERTICAL
+                    layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 0.36f)
+                    addView(text(g.label, com.google.android.material.R.style.TextAppearance_Material3_LabelLarge).apply {
+                        maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END
+                    })
+                    addView(text("${g.count}件", com.google.android.material.R.style.TextAppearance_Material3_BodySmall).apply { setTextColor(muted()) })
                 })
-                addView(text("${g.count}件", com.google.android.material.R.style.TextAppearance_Material3_BodySmall))
-            })
-            // 下り中央値の棒グラフ
-            row.addView(LinearLayout(this).apply {
-                orientation = LinearLayout.HORIZONTAL
-                gravity = Gravity.CENTER_VERTICAL
-                val frac = (g.medDown / max).coerceIn(0.02, 1.0).toFloat()
-                addView(View(context).apply {
-                    background = GradientDrawable().apply { setColor(SpeedStyle.color(Metric.DOWNLOAD, g.medDown)); cornerRadius = 4 * d }
-                    layoutParams = LinearLayout.LayoutParams(0, (10 * d).toInt(), frac * 0.7f)
+                // 棒グラフ（薄い下地の上に色付きの棒）
+                row.addView(LinearLayout(context).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    layoutParams = LinearLayout.LayoutParams(0, (14 * d).toInt(), 0.44f).apply { marginEnd = (8 * d).toInt() }
+                    background = GradientDrawable().apply { setColor(track()); cornerRadius = 7 * d }
+                    val frac = if (v.isNaN()) 0f else (v / max).coerceIn(0.03, 1.0).toFloat()
+                    addView(View(context).apply {
+                        background = GradientDrawable().apply { setColor(SpeedStyle.color(m, v)); cornerRadius = 7 * d }
+                        layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, frac)
+                    })
+                    addView(View(context).apply { layoutParams = LinearLayout.LayoutParams(0, 1, 1 - frac) })
                 })
-                addView(View(context).apply { layoutParams = LinearLayout.LayoutParams(0, 1, (1 - frac) * 0.7f) })
-                addView(text("↓${SpeedStyle.fmt(g.medDown)}", com.google.android.material.R.style.TextAppearance_Material3_LabelMedium).apply {
+                // 中央値（一番良いものに★）
+                row.addView(text((if (best != null && v == best) "★" else "") + SpeedStyle.fmt(v),
+                    com.google.android.material.R.style.TextAppearance_Material3_TitleMedium).apply {
                     setTypeface(typeface, Typeface.BOLD)
                     gravity = Gravity.END
-                    layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 0.3f)
+                    layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 0.2f)
                 })
+                addView(row)
+            }
+        })
+    }
+
+    private fun card(build: LinearLayout.() -> Unit): View {
+        val d = resources.displayMetrics.density
+        return com.google.android.material.card.MaterialCardView(this, null, com.google.android.material.R.attr.materialCardViewOutlinedStyle).apply {
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT)
+                .apply { topMargin = (12 * d).toInt() }
+            addView(LinearLayout(context).apply {
+                orientation = LinearLayout.VERTICAL
+                val p = (14 * d).toInt()
+                setPadding(p, p, p, p)
+                build()
             })
-            row.addView(text(
-                "中央値 ↓${SpeedStyle.fmt(g.medDown)} ↑${SpeedStyle.fmt(g.medUp)} Mbps・Ping ${SpeedStyle.fmt(g.medPing)} ms（平均↓${SpeedStyle.fmt(g.avgDown)}）",
-                com.google.android.material.R.style.TextAppearance_Material3_BodySmall
-            ))
-            b.statsContainer.addView(row)
         }
     }
+
+    private fun bigNumber(label: String, value: String, unit: String, color: Int) = LinearLayout(this).apply {
+        orientation = LinearLayout.VERTICAL
+        gravity = Gravity.CENTER_HORIZONTAL
+        layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+        addView(text(label, com.google.android.material.R.style.TextAppearance_Material3_LabelMedium).apply { setTextColor(muted()) })
+        addView(text(value, com.google.android.material.R.style.TextAppearance_Material3_HeadlineMedium).apply {
+            setTypeface(typeface, Typeface.BOLD)
+            setTextColor(color)
+        })
+        addView(text(unit, com.google.android.material.R.style.TextAppearance_Material3_BodySmall).apply { setTextColor(muted()) })
+    }
+
+    private fun muted() = com.google.android.material.color.MaterialColors.getColor(b.root, com.google.android.material.R.attr.colorOnSurfaceVariant)
+    private fun track() = com.google.android.material.color.MaterialColors.getColor(b.root, com.google.android.material.R.attr.colorSurfaceVariant)
 
     private fun text(s: String, style: Int) = TextView(this).apply {
         text = s

@@ -44,7 +44,7 @@ class CsvIOTest {
     /** 実データでの確認（OOKLA_CSV にパスを渡したときだけ実行） */
     @Test
     fun realOoklaExportIfProvided() {
-        val path = System.getenv("OOKLA_CSV") ?: return
+        val path = System.getenv("OOKLA_CSV")?.takeIf { it.isNotBlank() } ?: return
         val r = CsvIO.parse(File(path).readText())
         println("rows=${r.rows.size} skipped=${r.skipped}")
         println(r.rows.groupingBy { it.carrier }.eachCount())
@@ -57,5 +57,49 @@ class CsvIOTest {
         assertEquals(withId.size, withId.map { it.sourceId }.toSet().size)
         // ID がない行も、日時(分)+下り+上り で一意であること（＝重複判定で誤って捨てない）
         assertEquals(r.rows.size, r.rows.map { Triple(it.timestamp / 60000, it.downloadMbps, it.uploadMbps) }.toSet().size)
+    }
+}
+
+class CsvIOFormatsTest {
+    @Test
+    fun englishOoklaExport() {
+        val csv = """
+            Date,ConnType,Lat,Lon,Download,Upload,Latency,ServerName,InternalIp,ExternalIp,ResultUrl
+            "11/24/2026 5:11 AM",Cell,35.5,139.5,"120.5",12.5,12,Tokyo,10.0.0.1,126.1.2.20,https://www.speedtest.net/my-result/a/111
+            11/24/2026 17:40,Wifi,35.5,139.5,500,300,8,Tokyo,192.168.0.2,153.240.1.1,https://www.speedtest.net/my-result/a/222
+            2026-11-23 08:00,3G,,,2.5,0.5,80,Osaka,10.0.0.1,8.8.8.8,
+        """.trimIndent()
+        val r = CsvIO.parse(csv)
+        org.junit.Assert.assertEquals(0, r.skipped)
+        org.junit.Assert.assertEquals(listOf("SoftBank", "Wi-Fi", "不明"), r.rows.map { it.carrier })
+        org.junit.Assert.assertEquals(listOf("モバイル", "Wi-Fi", "3G"), r.rows.map { it.connType })
+        org.junit.Assert.assertEquals(listOf("126.1.2.0/24", "153.240.1.0/24", "8.8.8.0/24"), r.rows.map { it.netPrefix })
+        org.junit.Assert.assertEquals("OCN", r.rows[1].isp)
+        org.junit.Assert.assertNull(r.rows[2].lat)
+        // 午前5:11 と 17:40 が正しく読めている
+        val cal = java.util.Calendar.getInstance().apply { timeInMillis = r.rows[0].timestamp }
+        org.junit.Assert.assertEquals(5, cal.get(java.util.Calendar.HOUR_OF_DAY))
+        cal.timeInMillis = r.rows[1].timestamp
+        org.junit.Assert.assertEquals(17, cal.get(java.util.Calendar.HOUR_OF_DAY))
+    }
+
+    @Test
+    fun brokenRowsAreSkippedNotCrashing() {
+        val csv = "日付,接続タイプ,ダウンロード速度,アップロード速度\n2026/11/24 5:11,5G,abc,1\n,5G,1,1\n2026/11/24 5:12,5G,10,1\n\n"
+        val r = CsvIO.parse(csv)
+        org.junit.Assert.assertEquals(1, r.rows.size)
+        org.junit.Assert.assertEquals(2, r.skipped)
+        org.junit.Assert.assertEquals(0, CsvIO.parse("").rows.size)
+        org.junit.Assert.assertEquals(0, CsvIO.parse("hello world").rows.size)
+    }
+
+    @Test
+    fun ownExportKeepsNetworkAndCarrier() {
+        val src = listOf(SpeedResult(timestamp = 1_700_000_000_000, downloadMbps = 10.5, uploadMbps = 1.25, pingMs = 30.0,
+            carrier = "mineo", connType = "4G(LTE)", netPrefix = "1.2.3.0/24", memo = "駅, \"ホーム\""))
+        val back = CsvIO.parse(CsvIO.export(src)).rows.single()
+        org.junit.Assert.assertEquals("mineo", back.carrier)
+        org.junit.Assert.assertEquals("1.2.3.0/24", back.netPrefix)
+        org.junit.Assert.assertEquals("駅, \"ホーム\"", back.memo)
     }
 }

@@ -2,10 +2,15 @@ package io.github.poo0123.speedhistory
 
 import java.math.BigInteger
 import java.net.InetAddress
+import java.util.Locale
 
 /**
- * 外部IPアドレスからキャリア/ISPを推定する（オフライン・JPNIC/APNIC登録情報で確認済みの範囲のみ）。
+ * 外部IPアドレスからキャリアを判定する。
  * Ookla Speedtest の CSV にはキャリア名の列がないため、取り込み時にこれで補う。
+ *
+ * 1. IP → 回線事業者（会社）: 下の表（JPNIC/APNIC の登録情報で確認済みの範囲）で判定。
+ *    表にないものは NetLookup が公開の登録情報(RDAP)に問い合わせる。
+ * 2. 回線事業者 ＋ 回線の種類 → 表示するキャリア名（carrierFor）
  */
 object CarrierGuess {
     const val DOCOMO = "docomo"
@@ -13,55 +18,141 @@ object CarrierGuess {
     const val RAKUTEN = "楽天モバイル"
     const val SOFTBANK = "SoftBank"
     const val WIFI = "Wi-Fi"
+    const val UNKNOWN = "不明"
 
-    data class Guess(val carrier: String, val org: String, val mobile: Boolean)
+    val MAJOR = listOf(DOCOMO, KDDI, RAKUTEN, SOFTBANK)
 
-    private class Range(val start: BigInteger, val end: BigInteger, val guess: Guess)
+    private class Range(val start: BigInteger, val end: BigInteger, val org: String)
 
-    private fun r(start: String, end: String, carrier: String, org: String, mobile: Boolean) =
-        Range(num(InetAddress.getByName(start)), num(InetAddress.getByName(end)), Guess(carrier, org, mobile))
+    private fun r(start: String, end: String, org: String) =
+        Range(num(InetAddress.getByName(start)), num(InetAddress.getByName(end)), org)
 
     private val ranges = listOf(
-        // NTT docomo（モバイル）
-        r("49.96.0.0", "49.111.255.255", DOCOMO, "NTT DOCOMO", true),
-        r("1.72.0.0", "1.79.255.255", DOCOMO, "NTT DOCOMO", true),
-        r("1.66.0.0", "1.67.255.255", DOCOMO, "NTT DOCOMO", true),
-        r("27.230.0.0", "27.230.127.255", DOCOMO, "NTT DOCOMO", true),
-        r("240a::", "240a:7f:ffff:ffff:ffff:ffff:ffff:ffff", DOCOMO, "NTT DOCOMO", true),
+        // NTT docomo
+        r("49.96.0.0", "49.111.255.255", "NTT DOCOMO"),
+        r("1.72.0.0", "1.79.255.255", "NTT DOCOMO"),
+        r("1.66.0.0", "1.67.255.255", "NTT DOCOMO"),
+        r("27.230.0.0", "27.230.127.255", "NTT DOCOMO"),
+        r("160.249.0.0", "160.249.255.255", "NTT DOCOMO"),
+        r("240a::", "240a:7f:ffff:ffff:ffff:ffff:ffff:ffff", "NTT DOCOMO"),
         // KDDI（au / povo / UQ）
-        r("2001:268::", "2001:268:ffff:ffff:ffff:ffff:ffff:ffff", KDDI, "KDDI", true),
-        r("106.128.0.0", "106.191.255.255", KDDI, "KDDI", true),
-        r("59.132.0.0", "59.132.255.255", KDDI, "KDDI", true),
-        r("182.248.0.0", "182.248.255.255", KDDI, "KDDI", true),
-        r("111.86.0.0", "111.86.255.255", KDDI, "KDDI", true),
+        r("2001:268::", "2001:268:ffff:ffff:ffff:ffff:ffff:ffff", "KDDI"),
+        r("106.128.0.0", "106.191.255.255", "KDDI"),
+        r("59.132.0.0", "59.132.255.255", "KDDI"),
+        r("182.248.0.0", "182.249.255.255", "KDDI"),
+        r("111.86.0.0", "111.86.255.255", "KDDI"),
+        r("27.80.0.0", "27.80.255.255", "KDDI"),
         // 楽天モバイル
-        r("133.106.8.0", "133.106.255.255", RAKUTEN, "Rakuten Mobile", true),
-        r("240b:c000::", "240b:c0ff:ffff:ffff:ffff:ffff:ffff:ffff", RAKUTEN, "Rakuten Mobile", true),
-        // SoftBank
-        r("126.0.0.0", "126.31.255.255", SOFTBANK, "SoftBank", true),
-        r("2400:2000::", "2400:2fff:ffff:ffff:ffff:ffff:ffff:ffff", SOFTBANK, "SoftBank", true),
-        // 固定回線（Wi-Fi 時の ISP 名）
-        r("2400:4000::", "2400:43ff:ffff:ffff:ffff:ffff:ffff:ffff", WIFI, "OCN", false),
-        r("114.177.0.0", "114.177.127.255", WIFI, "OCN", false),
-        r("153.161.0.0", "153.161.127.255", WIFI, "OCN", false),
-        r("2405:1202::", "2405:1203:ffff:ffff:ffff:ffff:ffff:ffff", WIFI, "J:COM", false),
-        r("210.194.0.0", "210.194.255.255", WIFI, "J:COM", false),
-        r("240b::", "240b:3f:ffff:ffff:ffff:ffff:ffff:ffff", WIFI, "JPNE(v6プラス)", false),
+        r("133.106.8.0", "133.106.255.255", "Rakuten Mobile"),
+        r("240b:c000::", "240b:c0ff:ffff:ffff:ffff:ffff:ffff:ffff", "Rakuten Mobile"),
+        // SoftBank（Y!mobile / LINEMO 含む。固定回線と共用の範囲もあり、回線の種類で区別する）
+        r("126.0.0.0", "126.255.255.255", "SoftBank"),
+        r("60.96.0.0", "60.127.255.255", "SoftBank"),
+        r("2400:2000::", "2400:2fff:ffff:ffff:ffff:ffff:ffff:ffff", "SoftBank"),
+        // 固定回線・格安SIMの事業者
+        r("2400:4000::", "2400:43ff:ffff:ffff:ffff:ffff:ffff:ffff", "OCN"),
+        r("114.177.0.0", "114.177.127.255", "OCN"),
+        r("153.161.0.0", "153.161.127.255", "OCN"),
+        r("153.240.0.0", "153.240.127.255", "OCN"),
+        r("180.0.0.0", "180.0.127.255", "OCN"),
+        r("2001:240::", "2001:240:ff:ffff:ffff:ffff:ffff:ffff", "IIJ"),
+        r("160.86.0.0", "160.86.31.255", "So-net"),
+        r("2404:7a80::", "2404:7a87:ffff:ffff:ffff:ffff:ffff:ffff", "BIGLOBE"),
+        r("2405:6580::", "2405:6587:ffff:ffff:ffff:ffff:ffff:ffff", "ASAHIネット"),
+        r("2405:1202::", "2405:1203:ffff:ffff:ffff:ffff:ffff:ffff", "J:COM"),
+        r("210.194.0.0", "210.194.255.255", "J:COM"),
+        r("240b::", "240b:3f:ffff:ffff:ffff:ffff:ffff:ffff", "JPNE(v6プラス)"),
+        r("240b:240::", "240b:27f:ffff:ffff:ffff:ffff:ffff:ffff", "JPNE(v6プラス)"),
     )
 
     private val IPV4 = Regex("^\\d{1,3}(\\.\\d{1,3}){3}$")
     private val IPV6 = Regex("^[0-9a-fA-F:]+$")
 
-    fun lookup(ip: String): Guess? {
+    /** 数字のIPリテラルだけを扱う（ホスト名でDNS問い合わせが走らないように） */
+    private fun parse(ip: String): InetAddress? {
         val s = ip.trim()
-        // 数字のIPリテラルだけを扱う（ホスト名でDNS問い合わせが走らないように）
         if (!(IPV4.matches(s) || (s.contains(':') && IPV6.matches(s)))) return null
-        val n = runCatching { num(InetAddress.getByName(s)) }.getOrNull() ?: return null
-        val isV6 = s.contains(':')
-        return ranges.firstOrNull { sameFamily(it, isV6) && n >= it.start && n <= it.end }?.guess
+        return runCatching { InetAddress.getByName(s) }.getOrNull()
     }
 
-    private fun sameFamily(r: Range, v6: Boolean) = (r.end.bitLength() > 32) == v6
+    /** IP → 回線事業者（表にない場合は null） */
+    fun orgFor(ip: String): String? {
+        val a = parse(ip) ?: return null
+        val n = num(a)
+        val v6 = a.address.size == 16
+        return ranges.firstOrNull { (it.end.bitLength() > 32) == v6 && n >= it.start && n <= it.end }?.org
+    }
+
+    /**
+     * ネットワークの先頭部分（IPv4 は /24、IPv6 は /48）。
+     * 端末ごとの部分は捨てるので、個人を特定しにくく、同じ回線の結果をまとめるのに使える。
+     */
+    fun prefixOf(ip: String): String {
+        val a = parse(ip) ?: return ""
+        val b = a.address.copyOf()
+        return if (b.size == 4) {
+            "${b[0].toInt() and 255}.${b[1].toInt() and 255}.${b[2].toInt() and 255}.0/24"
+        } else {
+            val g = (0 until 3).map { ((b[it * 2].toInt() and 255) shl 8) or (b[it * 2 + 1].toInt() and 255) }
+            g.joinToString(":") { Integer.toHexString(it) } + "::/48"
+        }
+    }
+
+    fun isMobile(connType: String) = connType != WIFI && connType != "有線"
+
+    /** 回線事業者名（表の名前や登録情報の組織名）→ キャリア名。大手でなければ null */
+    fun majorFromOrg(org: String): String? {
+        val o = org.lowercase(Locale.ROOT)
+        return when {
+            "docomo business" in o -> null // NTT ドコモビジネス（OCN）は固定回線・格安SIM側
+            "docomo" in o -> DOCOMO
+            "kddi" in o || "okinawa cellular" in o -> KDDI
+            "rakuten" in o -> RAKUTEN
+            "softbank" in o || "bbtec" in o || "wireless city planning" in o -> SOFTBANK
+            else -> null
+        }
+    }
+
+    /**
+     * 表示するキャリア名を決める。
+     * Wi-Fi・有線は「Wi-Fi」、モバイル回線は大手4社か「○○（格安SIM等）」、分からなければ「不明」。
+     */
+    fun carrierFor(connType: String, org: String?): String = when {
+        !isMobile(connType) -> WIFI
+        org.isNullOrBlank() -> UNKNOWN
+        // 回線の種類が分からない行：大手4社ならそのキャリア、それ以外の事業者は固定回線（Wi-Fi）とみなす
+        connType == UNKNOWN -> majorFromOrg(org) ?: WIFI
+        else -> majorFromOrg(org) ?: shortOrg(org) // 格安SIM・海外の回線などは事業者名をそのまま出す
+    }
+
+    /** 登録機関そのもの（未割り当て・予約済みのアドレス）は事業者が分からない扱いにする */
+    fun isRegistry(org: String): Boolean {
+        val o = org.lowercase(Locale.ROOT)
+        return listOf("network information cent", "apnic", "ripe ncc", "arin", "lacnic", "afrinic", "iana", "jpnic", "reserved")
+            .any { it in o }
+    }
+
+    /** 登録上の名前 → 一般的な呼び名（表で判定したときと同じ表記にそろえる） */
+    private val ALIASES = listOf(
+        "open computer network" to "OCN", "docomo business" to "OCN", "ocn" to "OCN",
+        "iij" to "IIJ", "internet initiative japan" to "IIJ",
+        "so-net" to "So-net", "biglobe" to "BIGLOBE", "asahi net" to "ASAHIネット",
+        "jcom" to "J:COM", "j:com" to "J:COM", "jupiter telecommunication" to "J:COM",
+        "japan internet xing" to "JPNE(v6プラス)", "optage" to "オプテージ(mineo等)",
+    )
+
+    /** 登録情報の長い組織名を短くする */
+    fun shortOrg(org: String): String {
+        val o = org.lowercase(Locale.ROOT)
+        ALIASES.firstOrNull { it.first in o }?.let { return it.second }
+        return trimOrg(org)
+    }
+
+    private fun trimOrg(org: String): String = org
+        .replace(Regex("(?i)\\b(co\\.?,?\\s*ltd\\.?|inc\\.?|corporation|corp\\.?|ltd\\.?|k\\.k\\.)"), "")
+        .replace(Regex("[,.\\s]+$"), "")
+        .trim()
+        .take(28)
 
     private fun num(a: InetAddress) = BigInteger(1, a.address)
 }

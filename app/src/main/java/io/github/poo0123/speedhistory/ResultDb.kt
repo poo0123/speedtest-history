@@ -7,7 +7,7 @@ import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
 import java.util.Calendar
 
-class ResultDb(context: Context) : SQLiteOpenHelper(context, "speed_history.db", null, 2) {
+class ResultDb(context: Context, name: String = "speed_history.db") : SQLiteOpenHelper(context, name, null, 3) {
 
     override fun onCreate(db: SQLiteDatabase) {
         db.execSQL(
@@ -28,19 +28,34 @@ class ResultDb(context: Context) : SQLiteOpenHelper(context, "speed_history.db",
                 accuracy REAL,
                 address TEXT NOT NULL DEFAULT '',
                 memo TEXT NOT NULL DEFAULT '',
-                source_id TEXT NOT NULL DEFAULT ''
+                source_id TEXT NOT NULL DEFAULT '',
+                net_prefix TEXT NOT NULL DEFAULT ''
             )
             """.trimIndent()
         )
         db.execSQL("CREATE INDEX idx_results_ts ON results(timestamp)")
         db.execSQL("CREATE INDEX idx_results_carrier ON results(carrier)")
         db.execSQL("CREATE INDEX idx_results_source ON results(source_id)")
+        createV3(db)
+    }
+
+    /** v3: ネットワーク（IPの先頭部分）とキャリアの対応表 */
+    private fun createV3(db: SQLiteDatabase) {
+        db.execSQL("CREATE INDEX IF NOT EXISTS idx_results_net ON results(net_prefix)")
+        db.execSQL(
+            "CREATE TABLE IF NOT EXISTS net_map (prefix TEXT PRIMARY KEY, org TEXT NOT NULL DEFAULT '', " +
+                "carrier TEXT NOT NULL DEFAULT '', source TEXT NOT NULL DEFAULT '')"
+        )
     }
 
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
         if (oldVersion < 2) {
             db.execSQL("ALTER TABLE results ADD COLUMN source_id TEXT NOT NULL DEFAULT ''")
             db.execSQL("CREATE INDEX idx_results_source ON results(source_id)")
+        }
+        if (oldVersion < 3) {
+            db.execSQL("ALTER TABLE results ADD COLUMN net_prefix TEXT NOT NULL DEFAULT ''")
+            createV3(db)
         }
     }
 
@@ -65,6 +80,14 @@ class ResultDb(context: Context) : SQLiteOpenHelper(context, "speed_history.db",
                     arrayOf(r.timestamp.toString(), r.downloadMbps.toString(), r.uploadMbps.toString(), r.sourceId, r.sourceId)
                 ).use { it.moveToFirst() }
                 if (!dupById && !dupByValue && db.insert("results", null, r.toValues()) > 0) n++
+                else if (r.netPrefix.isNotBlank()) {
+                    // 既にある行（古い版で取り込んだもの）にネットワーク情報だけ補う
+                    db.execSQL(
+                        "UPDATE results SET net_prefix=? WHERE net_prefix='' AND " +
+                            (if (dupById) "source_id=?" else "timestamp/60000=?/60000"),
+                        arrayOf(r.netPrefix, if (dupById) r.sourceId else r.timestamp.toString())
+                    )
+                }
             }
             db.setTransactionSuccessful()
         } finally {
@@ -85,6 +108,62 @@ class ResultDb(context: Context) : SQLiteOpenHelper(context, "speed_history.db",
 
     fun updateMemo(id: Long, memo: String) {
         writableDatabase.update("results", ContentValues().apply { put("memo", memo) }, "id=?", arrayOf(id.toString()))
+    }
+
+    fun updateCarrier(id: Long, carrier: String) {
+        writableDatabase.update("results", ContentValues().apply { put("carrier", carrier) }, "id=?", arrayOf(id.toString()))
+    }
+
+    // ---------------------------------------------------------------- ネットワークとキャリアの対応
+
+    data class NetMap(val prefix: String, val org: String, val carrier: String, val source: String)
+
+    private val mobileOnly = "conn_type NOT IN ('Wi-Fi','有線')"
+
+    /** キャリアが「不明」のモバイル回線の結果に出てくるネットワーク */
+    fun unknownPrefixes(): List<String> = readableDatabase.rawQuery(
+        "SELECT DISTINCT net_prefix FROM results WHERE carrier='不明' AND net_prefix<>'' AND $mobileOnly", null
+    ).use { c -> buildList { while (c.moveToNext()) add(c.getString(0)) } }
+
+    fun netMaps(): List<NetMap> = readableDatabase.rawQuery("SELECT prefix, org, carrier, source FROM net_map", null)
+        .use { c -> buildList { while (c.moveToNext()) add(NetMap(c.getString(0), c.getString(1), c.getString(2), c.getString(3))) } }
+
+    fun saveNetMap(m: NetMap) {
+        writableDatabase.insertWithOnConflict("net_map", null, ContentValues().apply {
+            put("prefix", m.prefix); put("org", m.org); put("carrier", m.carrier); put("source", m.source)
+        }, SQLiteDatabase.CONFLICT_REPLACE)
+    }
+
+    /** 同じネットワークのモバイル回線の結果数 */
+    fun countByPrefix(prefix: String): Int = readableDatabase.rawQuery(
+        "SELECT COUNT(*) FROM results WHERE net_prefix=? AND $mobileOnly", arrayOf(prefix)
+    ).use { it.moveToFirst(); it.getInt(0) }
+
+    /**
+     * 対応表をモバイル回線の結果に反映する。
+     * ユーザーが決めたもの(source=user)は上書き、調べた結果(rdap)は「不明」の行だけ埋める。
+     * 戻り値：更新した行数
+     */
+    fun applyNetMaps(): Int {
+        val db = writableDatabase
+        var n = 0
+        for (m in netMaps()) {
+            if (m.carrier.isBlank()) continue
+            val user = m.source == "user"
+            val cond = if (user) "" else " AND carrier='不明'"
+            // 調べた結果を「回線の種類が不明」の行に当てるときは、大手4社以外なら固定回線（Wi-Fi）とみなす
+            val forUnknownConn = if (user || m.carrier in CarrierGuess.MAJOR || m.carrier == CarrierGuess.UNKNOWN) m.carrier else CarrierGuess.WIFI
+            for ((carrier, connCond) in listOf(m.carrier to "conn_type<>'不明'", forUnknownConn to "conn_type='不明'")) {
+                db.compileStatement(
+                    "UPDATE results SET carrier=?, isp=CASE WHEN isp='' THEN ? ELSE isp END " +
+                        "WHERE net_prefix=? AND $mobileOnly AND $connCond$cond AND carrier<>?"
+                ).use { st ->
+                    st.bindString(1, carrier); st.bindString(2, m.org); st.bindString(3, m.prefix); st.bindString(4, carrier)
+                    n += st.executeUpdateDelete()
+                }
+            }
+        }
+        return n
     }
 
     fun deleteAll() {
@@ -139,8 +218,10 @@ class ResultDb(context: Context) : SQLiteOpenHelper(context, "speed_history.db",
 
         // キーワードは空白区切りでAND検索（キャリア・ISP・住所・メモ・接続種別・サーバー）
         f.keyword.trim().split(Regex("[\\s　]+")).filter { it.isNotEmpty() }.forEach { word ->
-            where += "(carrier LIKE ? OR isp LIKE ? OR address LIKE ? OR memo LIKE ? OR conn_type LIKE ? OR server LIKE ?)"
-            val like = "%$word%"
+            val esc = "ESCAPE '\\'"
+            where += "(carrier LIKE ? $esc OR isp LIKE ? $esc OR address LIKE ? $esc OR memo LIKE ? $esc OR conn_type LIKE ? $esc OR server LIKE ? $esc)"
+            // % や _ を文字そのものとして検索する
+            val like = "%" + word.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"
             repeat(6) { args += like }
         }
 
@@ -172,6 +253,7 @@ class ResultDb(context: Context) : SQLiteOpenHelper(context, "speed_history.db",
         put("address", address)
         put("memo", memo)
         put("source_id", sourceId)
+        put("net_prefix", netPrefix)
     }
 
     private fun Cursor.toResult(): SpeedResult {
@@ -195,6 +277,7 @@ class ResultDb(context: Context) : SQLiteOpenHelper(context, "speed_history.db",
             address = str("address"),
             memo = str("memo"),
             sourceId = str("source_id"),
+            netPrefix = str("net_prefix"),
         )
     }
 }

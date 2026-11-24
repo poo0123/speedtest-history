@@ -11,7 +11,7 @@ import java.util.Locale
 object CsvIO {
     private val HEADER = listOf(
         "datetime", "download_mbps", "upload_mbps", "ping_ms", "jitter_ms",
-        "carrier", "conn_type", "isp", "server", "lat", "lon", "address", "memo", "source_id"
+        "carrier", "conn_type", "isp", "server", "lat", "lon", "address", "memo", "source_id", "net_prefix"
     )
     private val OUT_FMT get() = SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US)
 
@@ -28,7 +28,7 @@ object CsvIO {
                     "%.1f".format(Locale.US, r.jitterMs),
                     r.carrier, r.connType, r.isp, r.server,
                     r.lat?.toString() ?: "", r.lon?.toString() ?: "",
-                    r.address, r.memo, r.sourceId
+                    r.address, r.memo, r.sourceId, r.netPrefix
                 ).joinToString(",") { escape(it) }
             )
         }
@@ -61,6 +61,7 @@ object CsvIO {
         val iSource = col("source_id")
         val iUrl = col("url", "結果url")
         val iExtIp = col("externalip", "external_ip", "外部_ip", "外部ip")
+        val iNet = col("net_prefix")
         val isOokla = iExtIp >= 0 && iCarrier < 0
 
         val out = mutableListOf<SpeedResult>()
@@ -75,15 +76,14 @@ object CsvIO {
             val conn = normalizeConn(get(iConn))
             var isp = get(iIsp)
             var carrier = get(iCarrier)
+            val extIp = get(iExtIp)
+            val net = get(iNet).ifBlank { CarrierGuess.prefixOf(extIp) }
             if (carrier.isBlank()) {
-                // キャリア列がない（Ookla 形式）→ 外部IPから推定。Wi-Fi は "Wi-Fi" に統一し ISP 名を残す
-                val guess = CarrierGuess.lookup(get(iExtIp))
-                if (isp.isBlank()) isp = guess?.org.orEmpty()
-                carrier = when {
-                    conn == "Wi-Fi" || conn == "有線" -> CarrierGuess.WIFI
-                    guess != null && guess.mobile -> guess.carrier
-                    else -> "不明"
-                }
+                // キャリア列がない（Ookla 形式）→ 外部IPから判定。Wi-Fi は「Wi-Fi」に統一し回線事業者名を残す。
+                // 表で分からないモバイル回線は「不明」にしておき、取り込み後に CarrierResolver が調べる。
+                val org = CarrierGuess.orgFor(extIp)
+                if (isp.isBlank()) isp = org.orEmpty()
+                carrier = CarrierGuess.carrierFor(conn, org)
             }
             out += SpeedResult(
                 timestamp = ts,
@@ -100,6 +100,7 @@ object CsvIO {
                 address = get(iAddr),
                 memo = get(iMemo),
                 sourceId = get(iSource).ifBlank { resultIdFromUrl(get(iUrl)) },
+                netPrefix = net,
             )
         }
         // 同じファイル内で複数行が同じIDを持つ場合は信頼できないので、そのIDは使わない（日時+速度で重複判定）
@@ -120,15 +121,19 @@ object CsvIO {
     private fun normalizeConn(s: String): String = when (s.lowercase(Locale.US)) {
         "", "unknown", "不明" -> "不明"
         "wifi", "wi-fi", "wlan" -> "Wi-Fi"
-        "lte", "4g", "4g(lte)" -> "4G(LTE)"
-        "5g", "nr" -> "5G"
+        "ethernet", "wired", "lan", "有線" -> "有線"
+        "lte", "4g", "4g(lte)", "lte-a" -> "4G(LTE)"
+        "5g", "nr", "5g nsa", "5g sa", "5g(nsa)", "5g(sa)" -> "5G"
+        "3g", "hspa", "hspa+", "umts", "wcdma" -> "3G"
+        "2g", "edge", "gprs" -> "2G"
         "cell", "mobile", "cellular" -> "モバイル"
         else -> s
     }
 
     private val DATE_PATTERNS = listOf(
         "yyyy-MM-dd HH:mm:ss", "yyyy-MM-dd'T'HH:mm:ss", "yyyy/MM/dd HH:mm:ss", "yyyy/MM/dd HH:mm",
-        "yyyy-MM-dd HH:mm", "M/d/yyyy H:mm", "M/d/yyyy h:mm a", "yyyy-MM-dd"
+        "yyyy-MM-dd HH:mm", "yyyy/M/d H:mm:ss", "yyyy/M/d H:mm", "M/d/yyyy H:mm:ss", "M/d/yyyy H:mm",
+        "M/d/yyyy h:mm:ss a", "M/d/yyyy h:mm a", "yyyy-MM-dd", "yyyy/MM/dd"
     )
 
     fun parseDate(s: String): Long? {
