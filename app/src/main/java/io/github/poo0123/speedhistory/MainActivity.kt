@@ -31,7 +31,7 @@ import androidx.core.view.WindowInsetsControllerCompat
 import androidx.core.view.isVisible
 import androidx.core.widget.doAfterTextChanged
 import androidx.lifecycle.lifecycleScope
-import androidx.recyclerview.widget.LinearLayoutManager
+import androidx.recyclerview.widget.GridLayoutManager
 import com.google.android.material.R as MR
 import com.google.android.material.bottomsheet.BottomSheetDialog
 import com.google.android.material.chip.Chip
@@ -92,6 +92,8 @@ class MainActivity : AppCompatActivity() {
 
     /** 地図を全画面で表示中（検索欄・下のタブ・システムバーを隠す） */
     private var mapFullscreen = false
+    /** Fold を開いたときなど横幅 600dp 以上：左端の縦メニュー＋履歴・統計を複数列で表示 */
+    private var isWide = false
     private val exitFullscreenOnBack = object : OnBackPressedCallback(false) {
         override fun handleOnBackPressed() = setMapFullscreen(false)
     }
@@ -130,7 +132,8 @@ class MainActivity : AppCompatActivity() {
         ViewCompat.setOnApplyWindowInsetsListener(b.root) { v, insets ->
             val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars())
             val cutout = insets.getInsets(WindowInsetsCompat.Type.displayCutout())
-            v.setPadding(bars.left, bars.top, bars.right, 0)
+            // 下のタブがないとき（広い画面）は、画面下端のナビゲーションバーの分を空ける
+            v.setPadding(bars.left, bars.top, bars.right, if (b.bottomNav.isVisible) 0 else bars.bottom)
             // 全画面の地図ではシステムバーが消えるので、カメラの穴の分だけ地図の操作部品を内側に寄せる
             b.mapOverlay.setPadding(
                 maxOf(0, cutout.left - bars.left), maxOf(0, cutout.top - bars.top), maxOf(0, cutout.right - bars.right), 0
@@ -157,13 +160,17 @@ class MainActivity : AppCompatActivity() {
         setupMap()
         setupSettings()
 
-        b.historyList.layoutManager = LinearLayoutManager(this)
+        b.historyList.layoutManager = GridLayoutManager(this, 1)
         b.historyList.adapter = adapter
         b.bottomNav.setOnItemSelectedListener { showTab(it.itemId); true }
+        b.navRail.setOnItemSelectedListener {
+            if (b.bottomNav.selectedItemId != it.itemId) b.bottomNav.selectedItemId = it.itemId
+            true
+        }
         onBackPressedDispatcher.addCallback(this, exitFullscreenOnBack)
 
         if (savedInstanceState != null) restoreState(savedInstanceState)
-        showTab(b.bottomNav.selectedItemId)
+        applyScreenWidth()
         if (savedInstanceState?.getBoolean(S_FULLSCREEN) == true) setMapFullscreen(true)
 
         refresh()
@@ -181,6 +188,31 @@ class MainActivity : AppCompatActivity() {
             if (b.pageSettings.root.isVisible) renderSettings()
             if (showToast) toast(if (n > 0) "${n}件のキャリアを判定しました" else "SIM とキャリアの判別を更新しました")
         }
+    }
+
+    /** Fold の開閉や回転（Activity は作り直さず、配置だけ変える） */
+    override fun onConfigurationChanged(newConfig: AndroidConfiguration) {
+        super.onConfigurationChanged(newConfig)
+        applyScreenWidth()
+    }
+
+    /** 画面の横幅に合わせて、タブの位置・履歴と統計の列数・設定の幅を変える */
+    private fun applyScreenWidth() {
+        val widthDp = resources.configuration.screenWidthDp
+        val d = resources.displayMetrics.density
+        isWide = widthDp >= 600
+        (b.historyList.layoutManager as GridLayoutManager).spanCount = when {
+            widthDp >= 900 -> 3
+            isWide -> 2
+            else -> 1
+        }
+        statsPage.columns = if (isWide) 2 else 1
+        // 設定は横に伸びすぎないよう、広い画面では中央の 720dp に収める
+        val side = (maxOf(16, (widthDp - 720) / 2) * d).toInt()
+        val settingsBody = b.pageSettings.root.getChildAt(0)
+        settingsBody.setPadding(side, settingsBody.paddingTop, side, settingsBody.paddingBottom)
+        Log.i(TAG, "screen width=${widthDp}dp wide=$isWide")
+        showTab(b.bottomNav.selectedItemId)
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -296,7 +328,10 @@ class MainActivity : AppCompatActivity() {
         b.filterPanel.isVisible = !settings && !full
         b.toolbar.isVisible = settings
         b.toolbar.title = "設定"
-        b.bottomNav.isVisible = !full
+        b.bottomNav.isVisible = !full && !isWide
+        b.navRail.isVisible = !full && isWide
+        b.navRail.menu.findItem(id)?.isChecked = true
+        ViewCompat.requestApplyInsets(b.root)
         b.pageHistory.isVisible = id == R.id.nav_history
         b.pageMap.isVisible = id == R.id.nav_map
         hideKeyboard()

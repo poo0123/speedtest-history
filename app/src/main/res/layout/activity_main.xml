@@ -7,6 +7,28 @@
     android:background="?attr/colorSurface"
     android:orientation="vertical">
 
+    <!-- Fold を開いたときなど広い画面では、左端の縦メニューでタブを切り替える -->
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="1"
+        android:orientation="horizontal">
+
+    <com.google.android.material.navigationrail.NavigationRailView
+        android:id="@+id/navRail"
+        android:layout_width="wrap_content"
+        android:layout_height="match_parent"
+        android:visibility="gone"
+        app:labelVisibilityMode="labeled"
+        app:menuGravity="center"
+        app:menu="@menu/bottom_nav" />
+
+    <LinearLayout
+        android:layout_width="0dp"
+        android:layout_height="match_parent"
+        android:layout_weight="1"
+        android:orientation="vertical">
+
     <!-- 統計・設定のときだけ表示する見出し -->
     <com.google.android.material.appbar.MaterialToolbar
         android:id="@+id/toolbar"
@@ -265,6 +287,8 @@
             layout="@layout/page_settings"
             android:visibility="gone" />
     </FrameLayout>
+    </LinearLayout>
+    </LinearLayout>
 
     <com.google.android.material.bottomnavigation.BottomNavigationView
         android:id="@+id/bottomNav"

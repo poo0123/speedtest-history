@@ -28,7 +28,10 @@ class StatsPage(
     private val onArea: (String) -> Unit,
 ) {
     var metric = Metric.DOWNLOAD
+    /** 比較表を並べる列数（広い画面では 2） */
+    var columns = 1
     private var list: List<SpeedResult> = emptyList()
+    private var columnViews: List<LinearLayout> = emptyList()
     private val d = context.resources.displayMetrics.density
 
     fun render(results: List<SpeedResult>) {
@@ -71,6 +74,19 @@ class StatsPage(
             })
         })
 
+        // 比較表は列に順番に振り分ける（広い画面では 2 列）
+        columnViews = List(columns) { i ->
+            LinearLayout(context).apply {
+                orientation = LinearLayout.VERTICAL
+                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+                    .apply { if (i > 0) marginStart = (12 * d).toInt() }
+            }
+        }
+        box.addView(LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            columnViews.forEach { addView(it) }
+        })
+
         section("キャリア・SIM別", "タップでそのキャリアに絞り込み", Stats.byCarrier(list)) { onCarrier(it.label) }
         section("回線別", "タップでその回線に絞り込み", Stats.byConn(list)) { onConn(it.label) }
         section("時間帯別", null, Stats.byHour(list), null)
@@ -93,7 +109,7 @@ class StatsPage(
         val values = groups.map { it.value(m) }.filter { !it.isNaN() }
         val max = values.maxOrNull()?.takeIf { it > 0 } ?: 1.0
         val best = if (groups.size > 1) (if (m == Metric.PING) values.minOrNull() else values.maxOrNull()) else null
-        box.addView(card {
+        columnViews.minBy { it.childCount }.addView(card {
             addView(text(title, MR.style.TextAppearance_Material3_TitleMedium))
             addView(text(
                 listOfNotNull("${m.label}の中央値（${m.unit}）", hint).joinToString("・"),
