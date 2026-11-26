@@ -58,6 +58,27 @@
                 android:text="地図で表示" />
 
             <com.google.android.material.chip.Chip
+                android:id="@+id/googleMapsAction"
+                style="@style/Widget.Material3.Chip.Assist"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="Google マップで開く" />
+
+            <com.google.android.material.chip.Chip
+                android:id="@+id/ooklaAction"
+                style="@style/Widget.Material3.Chip.Assist"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="Speedtest.net で開く" />
+
+            <com.google.android.material.chip.Chip
+                android:id="@+id/shareAction"
+                style="@style/Widget.Material3.Chip.Assist"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="共有" />
+
+            <com.google.android.material.chip.Chip
                 android:id="@+id/memoAction"
                 style="@style/Widget.Material3.Chip.Assist"
                 android:layout_width="wrap_content"

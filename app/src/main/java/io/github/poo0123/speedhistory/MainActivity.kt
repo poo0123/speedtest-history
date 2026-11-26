@@ -90,10 +90,6 @@ class MainActivity : AppCompatActivity() {
     private var focusId: Long? = null
     private val markerFolder = FolderOverlay()
 
-    /** Fold を開いたときなど横幅 600dp 以上：一覧と地図を横に並べる */
-    private var isWide = false
-    /** 1画面で地図タブを見ていた状態から2画面になったか（1画面に戻ったら地図タブへ戻す） */
-    private var wasOnMap = false
     /** 地図を全画面で表示中（検索欄・下のタブ・システムバーを隠す） */
     private var mapFullscreen = false
     private val exitFullscreenOnBack = object : OnBackPressedCallback(false) {
@@ -167,7 +163,7 @@ class MainActivity : AppCompatActivity() {
         onBackPressedDispatcher.addCallback(this, exitFullscreenOnBack)
 
         if (savedInstanceState != null) restoreState(savedInstanceState)
-        applyLayoutMode()
+        showTab(b.bottomNav.selectedItemId)
         if (savedInstanceState?.getBoolean(S_FULLSCREEN) == true) setMapFullscreen(true)
 
         refresh()
@@ -185,26 +181,6 @@ class MainActivity : AppCompatActivity() {
             if (b.pageSettings.root.isVisible) renderSettings()
             if (showToast) toast(if (n > 0) "${n}件のキャリアを判定しました" else "SIM とキャリアの判別を更新しました")
         }
-    }
-
-    /** Fold の開閉や回転（Activity は作り直さず、検索条件を保ったまま配置だけ変える） */
-    override fun onConfigurationChanged(newConfig: AndroidConfiguration) {
-        super.onConfigurationChanged(newConfig)
-        applyLayoutMode()
-    }
-
-    private fun applyLayoutMode() {
-        val wide = resources.configuration.screenWidthDp >= 600
-        val changed = wide != isWide
-        isWide = wide
-        b.bottomNav.menu.findItem(R.id.nav_map).isVisible = !wide
-        b.bottomNav.menu.findItem(R.id.nav_history).title = if (wide) "履歴・地図" else "履歴"
-        var tab = b.bottomNav.selectedItemId
-        if (wide && tab == R.id.nav_map) { tab = R.id.nav_history; wasOnMap = true }
-        if (!wide && changed && wasOnMap && tab == R.id.nav_history) tab = R.id.nav_map
-        if (!wide || tab != R.id.nav_history) wasOnMap = false
-        if (b.bottomNav.selectedItemId != tab) b.bottomNav.selectedItemId = tab else showTab(tab)
-        Log.i(TAG, "layout mode wide=$wide width=${resources.configuration.screenWidthDp}dp")
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -234,7 +210,6 @@ class MainActivity : AppCompatActivity() {
         outState.putDouble(S_MIN_DOWN, filter.minDownloadMbps ?: -1.0)
         outState.putString(S_SORT, filter.sort.name)
         outState.putInt(S_TAB, b.bottomNav.selectedItemId)
-        outState.putBoolean(S_WAS_ON_MAP, wasOnMap)
         outState.putString(S_METRIC, metric.name)
         outState.putString(S_STATS_METRIC, statsPage.metric.name)
         outState.putBoolean(S_FULLSCREEN, mapFullscreen)
@@ -258,7 +233,6 @@ class MainActivity : AppCompatActivity() {
         metric = Metric.valueOf(s.getString(S_METRIC) ?: Metric.DOWNLOAD.name)
         b.metricToggle.check(metricButton(metric))
         statsPage.metric = Metric.valueOf(s.getString(S_STATS_METRIC) ?: Metric.DOWNLOAD.name)
-        wasOnMap = s.getBoolean(S_WAS_ON_MAP)
         b.bottomNav.selectedItemId = s.getInt(S_TAB, R.id.nav_history)
         if (s.containsKey(S_MAP_ZOOM)) {
             b.map.controller.setZoom(s.getDouble(S_MAP_ZOOM))
@@ -311,7 +285,7 @@ class MainActivity : AppCompatActivity() {
         val settings = id == R.id.nav_settings
         val content = !stats && !settings
         // 全画面は地図が見えているタブでだけ続ける
-        if (mapFullscreen && !(content && (isWide || id == R.id.nav_map))) {
+        if (mapFullscreen && id != R.id.nav_map) {
             setMapFullscreen(false)
             return
         }
@@ -319,14 +293,12 @@ class MainActivity : AppCompatActivity() {
         b.pageStats.isVisible = stats
         b.pageSettings.root.isVisible = settings
         b.contentRow.isVisible = content
-        placeFilterPanel(inPane = isWide && content)
         b.filterPanel.isVisible = !settings && !full
         b.toolbar.isVisible = settings
         b.toolbar.title = "設定"
         b.bottomNav.isVisible = !full
-        b.pageHistory.isVisible = !full && (isWide || id == R.id.nav_history)
-        b.pageMap.isVisible = isWide || id == R.id.nav_map
-        b.paneDivider.isVisible = isWide && !full
+        b.pageHistory.isVisible = id == R.id.nav_history
+        b.pageMap.isVisible = id == R.id.nav_map
         hideKeyboard()
         if (stats) statsPage.render(results)
         if (settings) renderSettings()
@@ -349,20 +321,6 @@ class MainActivity : AppCompatActivity() {
         b.fullscreenButton.setImageResource(if (on) R.drawable.ic_fullscreen_exit else R.drawable.ic_fullscreen)
         b.fullscreenButton.contentDescription = if (on) "全画面表示を終了" else "地図を全画面で表示"
         showTab(b.bottomNav.selectedItemId)
-    }
-
-    /**
-     * 2画面表示では検索条件を一覧ペインの上に置き、地図に縦いっぱいを使わせる。
-     * それ以外は画面上部（統計タブでは統計の上）に置く。
-     */
-    private fun placeFilterPanel(inPane: Boolean) {
-        val panel = b.filterPanel
-        val target: android.view.ViewGroup = if (inPane) b.historyHeader else b.root
-        if (panel.parent === target) return
-        (panel.parent as? android.view.ViewGroup)?.removeView(panel)
-        val lp = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT)
-        if (inPane) b.historyHeader.addView(panel, FrameLayout.LayoutParams(lp))
-        else b.root.addView(panel, 1, lp) // 見出しの直下
     }
 
     // ---------------------------------------------------------------- 検索条件
@@ -584,6 +542,12 @@ class MainActivity : AppCompatActivity() {
         }.trimEnd()
         s.mapAction.isVisible = r.hasLocation
         s.mapAction.setOnClickListener { sheet.dismiss(); showOnMap(r) }
+        s.googleMapsAction.isVisible = r.hasLocation
+        s.googleMapsAction.setOnClickListener { openUrl("https://www.google.com/maps/search/?api=1&query=${r.lat},${r.lon}") }
+        val ooklaId = r.sourceId.removePrefix("ookla:").takeIf { r.sourceId.startsWith("ookla:") }
+        s.ooklaAction.isVisible = ooklaId != null
+        s.ooklaAction.setOnClickListener { openUrl("https://www.speedtest.net/my-result/a/$ooklaId") }
+        s.shareAction.setOnClickListener { shareResult(r, ooklaId) }
         s.memoAction.setOnClickListener { sheet.dismiss(); editMemo(r) }
         s.carrierAction.setOnClickListener { sheet.dismiss(); changeCarrier(r) }
         s.deleteAction.setOnClickListener { sheet.dismiss(); confirmDelete(r) }
@@ -592,8 +556,23 @@ class MainActivity : AppCompatActivity() {
 
     private fun showOnMap(r: SpeedResult) {
         focusId = r.id
-        if (isWide && b.contentRow.isVisible) applyMapFocusOrFit()
-        else b.bottomNav.selectedItemId = if (isWide) R.id.nav_history else R.id.nav_map
+        b.bottomNav.selectedItemId = R.id.nav_map
+    }
+
+    private fun openUrl(url: String) {
+        runCatching { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
+            .onFailure { toast("開けるアプリが見つかりません") }
+    }
+
+    /** 結果を文章で他のアプリに送る（LINE・メモなど） */
+    private fun shareResult(r: SpeedResult, ooklaId: String?) {
+        val text = buildString {
+            appendLine("${dateFmt.format(r.timestamp)}　${r.carrier}（${r.connType}）")
+            appendLine("↓ ${SpeedStyle.fmt(r.downloadMbps)} Mbps　↑ ${SpeedStyle.fmt(r.uploadMbps)} Mbps　Ping ${SpeedStyle.fmt(r.pingMs)} ms")
+            if (r.address.isNotBlank()) appendLine(r.address)
+            if (ooklaId != null) appendLine("https://www.speedtest.net/my-result/a/$ooklaId")
+        }.trimEnd()
+        startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text), "結果を共有"))
     }
 
     /** 統計の「よく測る場所」：その地名で検索し、地図をその範囲に合わせる */
@@ -603,7 +582,7 @@ class MainActivity : AppCompatActivity() {
         filter = filter.copy(keyword = area)
         b.searchEdit.setText(area)
         refresh()
-        b.bottomNav.selectedItemId = if (isWide) R.id.nav_history else R.id.nav_map
+        b.bottomNav.selectedItemId = R.id.nav_map
     }
 
     /** キャリア（SIM）を手動で設定 */
@@ -847,7 +826,7 @@ class MainActivity : AppCompatActivity() {
         val map = b.map
         map.setTileSource(TileSourceFactory.MAPNIK) // OpenStreetMap 標準地図
         map.setMultiTouchControls(true)
-        map.zoomController.setVisibility(CustomZoomButtonsController.Visibility.SHOW_AND_FADEOUT)
+        map.zoomController.setVisibility(CustomZoomButtonsController.Visibility.NEVER) // 拡大縮小はピンチ操作で行う
         map.isTilesScaledToDpi = true
         map.minZoomLevel = 4.0
         map.controller.setZoom(5.5)
@@ -1033,7 +1012,6 @@ class MainActivity : AppCompatActivity() {
         private const val S_MIN_DOWN = "min_down"
         private const val S_SORT = "sort"
         private const val S_TAB = "tab"
-        private const val S_WAS_ON_MAP = "was_on_map"
         private const val S_METRIC = "metric"
         private const val S_STATS_METRIC = "stats_metric"
         private const val S_FULLSCREEN = "fullscreen"

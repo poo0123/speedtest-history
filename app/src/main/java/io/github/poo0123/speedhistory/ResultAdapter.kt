@@ -35,7 +35,7 @@ class ResultAdapter(private val onClick: (SpeedResult) -> Unit) :
             val d = context.resources.displayMetrics.density
             val color = SpeedStyle.color(Metric.DOWNLOAD, r.downloadMbps)
             val onColor = SpeedStyle.textOn(color)
-            speedTile.background = GradientDrawable().apply { setColor(color); cornerRadius = 14 * d }
+            speedTile.background = GradientDrawable().apply { setColor(color); cornerRadius = 10 * d }
             downText.text = SpeedStyle.fmt(r.downloadMbps)
             downText.setTextColor(onColor)
             downUnit.setTextColor(onColor)
@@ -45,13 +45,17 @@ class ResultAdapter(private val onClick: (SpeedResult) -> Unit) :
             carrierText.setCompoundDrawablesRelativeWithIntrinsicBounds(SpeedStyle.carrierBadge(context, tag.label, tag.color), null, null, null)
             connText.text = r.connType
             dateText.text = (if (r.timestamp >= thisYearStart) thisYearFmt else otherYearFmt).format(r.timestamp)
-            speedText.text = "↑ ${SpeedStyle.fmt(r.uploadMbps)} Mbps・Ping ${SpeedStyle.fmt(r.pingMs)} ms"
             val place = when {
                 r.address.isNotBlank() -> r.address
                 r.hasLocation -> "%.5f, %.5f".format(Locale.US, r.lat, r.lon)
                 else -> "位置情報なし"
             }
-            placeText.text = if (r.memo.isNotBlank()) "$place　📝 ${r.memo}" else place
+            // 1行に上り・Ping・場所・メモをまとめて、カードを低く保つ
+            detailText.text = listOfNotNull(
+                "↑${SpeedStyle.fmt(r.uploadMbps)}・Ping ${SpeedStyle.fmt(r.pingMs)}ms",
+                place,
+                r.memo.takeIf { it.isNotBlank() }?.let { "📝 $it" },
+            ).joinToString("　")
             root.setOnClickListener { onClick(r) }
         }
     }

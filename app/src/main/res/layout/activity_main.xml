@@ -98,7 +98,7 @@
         android:layout_height="0dp"
         android:layout_weight="1">
 
-        <!-- 一覧と地図。狭い画面ではどちらか一方、Fold を開いた広い画面では横に並べる -->
+        <!-- 一覧と地図（どちらか一方を表示） -->
         <LinearLayout
             android:id="@+id/contentRow"
             android:layout_width="match_parent"
@@ -111,12 +111,6 @@
                 android:layout_height="match_parent"
                 android:layout_weight="2"
                 android:orientation="vertical">
-
-                <!-- 2画面表示のときは検索条件をここ（一覧の上）に移す -->
-                <FrameLayout
-                    android:id="@+id/historyHeader"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content" />
 
                 <FrameLayout
                     android:layout_width="match_parent"
@@ -144,13 +138,6 @@
                         android:visibility="gone" />
                 </FrameLayout>
             </LinearLayout>
-
-            <View
-                android:id="@+id/paneDivider"
-                android:layout_width="1dp"
-                android:layout_height="match_parent"
-                android:background="?attr/colorOutlineVariant"
-                android:visibility="gone" />
 
             <FrameLayout
                 android:id="@+id/pageMap"
