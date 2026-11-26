@@ -60,6 +60,31 @@ class CarrierGuessTest {
     }
 
     @Test
+    fun addressPoolSeparatesSims() {
+        // au と povo は KDDI の中で別のアドレス帯（IPv6 は /36 単位）
+        assertEquals("2001:268:9000::/36", CarrierGuess.poolOf("2001:268:9a01::/48"))
+        assertEquals("2001:268:9000::/36", CarrierGuess.poolOf(CarrierGuess.prefixOf("2001:268:9abc:1:2:3:4:5")))
+        assertEquals("2001:268:e000::/36", CarrierGuess.poolOf("2001:268:e001::/48"))
+        assertEquals("2001:268:b000::/36", CarrierGuess.poolOf(CarrierGuess.prefixOf("2001:268:b123:1:2:3:4:5")))
+        assertEquals("240a:61:0::/36", CarrierGuess.poolOf("240a:61:c01::/48"))
+        assertEquals("106.128.0.0/16", CarrierGuess.poolOf("106.128.1.0/24"))
+        assertEquals("", CarrierGuess.poolOf(""))
+    }
+
+    @Test
+    fun simOperatorNames() {
+        assertEquals("povo", CarrierGuess.simLabel("povo"))
+        assertEquals("au(KDDI)", CarrierGuess.simLabel("au"))
+        assertEquals("au(KDDI)", CarrierGuess.simLabel("KDDI"))
+        assertEquals("docomo", CarrierGuess.simLabel("NTT DOCOMO"))
+        assertEquals("UQ mobile", CarrierGuess.simLabel("UQ mobile"))
+        assertEquals("楽天モバイル", CarrierGuess.simLabel("Rakuten"))
+        assertEquals("Y!mobile", CarrierGuess.simLabel("Y!mobile"))
+        assertEquals("IIJmio", CarrierGuess.simLabel(" IIJmio "))
+        assertNull(CarrierGuess.simLabel(""))
+    }
+
+    @Test
     fun rdapOrganization() {
         val remarks = JSONObject("""{"name":"BBTEC","remarks":[{"description":["Japan Nation-wide Network of Softbank Corp."]}]}""")
         assertEquals("Japan Nation-wide Network of Softbank Corp.", NetLookup.organization(remarks))

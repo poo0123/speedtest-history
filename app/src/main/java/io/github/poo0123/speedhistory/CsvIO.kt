@@ -16,7 +16,7 @@ object CsvIO {
     private val OUT_FMT get() = SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US)
 
     fun export(list: List<SpeedResult>): String = buildString {
-        append('﻿') // Excel で文字化けしないよう BOM を付ける
+        append('\uFEFF') // Excel で文字化けしないよう BOM を付ける
         appendLine(HEADER.joinToString(","))
         for (r in list) {
             appendLine(
@@ -40,7 +40,7 @@ object CsvIO {
     data class ImportResult(val rows: List<SpeedResult>, val skipped: Int)
 
     fun parse(text: String): ImportResult {
-        val records = splitRecords(text.removePrefix("﻿"))
+        val records = splitRecords(text.removePrefix("\uFEFF"))
         if (records.isEmpty()) return ImportResult(emptyList(), 0)
         val header = records.first().map { it.trim().lowercase(Locale.US).replace(" ", "_") }
         fun col(vararg names: String): Int = names.firstNotNullOfOrNull { n -> header.indexOf(n).takeIf { it >= 0 } } ?: -1

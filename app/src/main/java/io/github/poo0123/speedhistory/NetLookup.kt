@@ -60,11 +60,13 @@ object NetLookup {
     }
 }
 
-/** 「不明」のキャリアを、記憶している対応表と登録情報の調査で埋める */
+/** 「不明」のキャリアを記憶している対応表と登録情報の調査で埋め、SIM のアドレス帯で SIM ごとに分ける */
 object CarrierResolver {
     /** 戻り値：キャリアが更新された結果の件数 */
     suspend fun resolve(context: Context): Int = withContext(Dispatchers.IO) {
         ResultDb(context).use { db ->
+            runCatching { db.learnDevicePools(SimDetector.current(context)) }
+                .onFailure { Log.w(MainActivity.TAG, "sim detect failed", it) }
             var updated = db.applyNetMaps()
             if (NetLookup.enabled(context)) {
                 val known = db.netMaps().map { it.prefix }.toSet()
@@ -82,8 +84,8 @@ object CarrierResolver {
                 }
                 if (todo.isNotEmpty()) updated += db.applyNetMaps()
             }
-            // 最後にサブブランド（povo・ahamo など）の期間ルールを当てる
-            db.applyBrandRules()
+            // 最後に SIM のアドレス帯（au と povo など）で分ける
+            db.applySimPools()
             updated
         }
     }

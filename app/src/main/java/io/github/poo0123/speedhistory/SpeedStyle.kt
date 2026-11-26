@@ -47,6 +47,9 @@ object SpeedStyle {
         else -> String.format(Locale.US, "%.0f", v)
     }
 
+    /** 速度の色の上に載せる文字色（黄色の上だけ黒） */
+    fun textOn(color: Int): Int = if (color == YELLOW) Color.BLACK else Color.WHITE
+
     // ------------------------------------------------------------ キャリアのラベル
 
     data class CarrierTag(val label: String, val color: Int)
@@ -56,9 +59,9 @@ object SpeedStyle {
         CarrierGuess.DOCOMO -> CarrierTag("d", 0xFFC2185B.toInt())       // 濃いピンク
         CarrierGuess.KDDI -> CarrierTag("au", 0xFFE65100.toInt())        // 濃いオレンジ
         CarrierGuess.RAKUTEN -> CarrierTag("楽", 0xFF7B1FA2.toInt())      // 紫
-        CarrierGuess.SOFTBANK -> CarrierTag("SB", 0xFF37474F.toInt())    // 黒灰
+        CarrierGuess.SOFTBANK -> CarrierTag("SB", 0xFF546E7A.toInt())    // 青灰
         CarrierGuess.WIFI -> CarrierTag("Wi", 0xFF1565C0.toInt())        // 青
-        "povo" -> CarrierTag("po", 0xFF212121.toInt())
+        "povo" -> CarrierTag("po", 0xFF9E7C00.toInt())                   // 暗い黄（ライト・ダークどちらの背景でも見える）
         "UQ mobile" -> CarrierTag("UQ", 0xFFD81B60.toInt())
         "ahamo" -> CarrierTag("ah", 0xFF00897B.toInt())
         "irumo" -> CarrierTag("ir", 0xFFAD1457.toInt())
@@ -103,7 +106,7 @@ object SpeedStyle {
         val key = "$text|$bg|${tag?.label}|${tag?.color}"
         cache[key]?.let { return it }
         val d = context.resources.displayMetrics.density
-        val textPaint = boldPaint(13 * d, if (bg == YELLOW) Color.BLACK else Color.WHITE)
+        val textPaint = boldPaint(13 * d, textOn(bg))
         val tagPaint = boldPaint(11 * d, Color.WHITE)
         val padH = 7 * d
         val h = 22 * d

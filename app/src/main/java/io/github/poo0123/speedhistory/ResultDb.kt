@@ -7,7 +7,7 @@ import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
 import java.util.Calendar
 
-class ResultDb(context: Context, name: String = "speed_history.db") : SQLiteOpenHelper(context, name, null, 4) {
+class ResultDb(context: Context, name: String = "speed_history.db") : SQLiteOpenHelper(context, name, null, 5) {
 
     override fun onCreate(db: SQLiteDatabase) {
         db.execSQL(
@@ -29,7 +29,8 @@ class ResultDb(context: Context, name: String = "speed_history.db") : SQLiteOpen
                 address TEXT NOT NULL DEFAULT '',
                 memo TEXT NOT NULL DEFAULT '',
                 source_id TEXT NOT NULL DEFAULT '',
-                net_prefix TEXT NOT NULL DEFAULT ''
+                net_prefix TEXT NOT NULL DEFAULT '',
+                base_carrier TEXT NOT NULL DEFAULT ''
             )
             """.trimIndent()
         )
@@ -37,19 +38,19 @@ class ResultDb(context: Context, name: String = "speed_history.db") : SQLiteOpen
         db.execSQL("CREATE INDEX idx_results_carrier ON results(carrier)")
         db.execSQL("CREATE INDEX idx_results_source ON results(source_id)")
         createV3(db)
-        createV4(db)
+        createSimPool(db)
     }
 
     /**
-     * v4: サブブランド（povo・ahamo など）を期間で指定するルール。
-     * IP では親会社（au・docomo など）までしか分からないため、使っていた期間をユーザーが指定する。
-     * base_carrier はルールで置き換える前の元のキャリア（ルールを消したら戻す）。
+     * v5: アドレス帯（CarrierGuess.poolOf）と SIM の対応。
+     * parent は IP から分かる会社（au(KDDI) など）、sim はその帯を使う SIM（povo など）。
+     * source は "device"（この端末の SIM から自動で記録）か "user"（手動で指定）。
+     * 結果の base_carrier は SIM 名で置き換える前のキャリア（対応を消したら戻す）。
      */
-    private fun createV4(db: SQLiteDatabase) {
-        db.execSQL("ALTER TABLE results ADD COLUMN base_carrier TEXT NOT NULL DEFAULT ''")
+    private fun createSimPool(db: SQLiteDatabase) {
         db.execSQL(
-            "CREATE TABLE IF NOT EXISTS brand_rule (id INTEGER PRIMARY KEY AUTOINCREMENT, parent TEXT NOT NULL, " +
-                "brand TEXT NOT NULL, start_ms INTEGER NOT NULL, end_ms INTEGER NOT NULL)"
+            "CREATE TABLE IF NOT EXISTS sim_pool (pool TEXT PRIMARY KEY, sim TEXT NOT NULL, " +
+                "parent TEXT NOT NULL, source TEXT NOT NULL)"
         )
     }
 
@@ -71,7 +72,13 @@ class ResultDb(context: Context, name: String = "speed_history.db") : SQLiteOpen
             db.execSQL("ALTER TABLE results ADD COLUMN net_prefix TEXT NOT NULL DEFAULT ''")
             createV3(db)
         }
-        if (oldVersion < 4) createV4(db)
+        if (oldVersion < 4) db.execSQL("ALTER TABLE results ADD COLUMN base_carrier TEXT NOT NULL DEFAULT ''")
+        if (oldVersion < 5) {
+            // v4 の「期間でサブブランドにする」ルールは SIM のアドレス帯での判別に置き換えたので、元のキャリアに戻す
+            db.execSQL("UPDATE results SET carrier=base_carrier, base_carrier='' WHERE base_carrier<>''")
+            db.execSQL("DROP TABLE IF EXISTS brand_rule")
+            createSimPool(db)
+        }
     }
 
     /**
@@ -130,44 +137,74 @@ class ResultDb(context: Context, name: String = "speed_history.db") : SQLiteOpen
         writableDatabase.update("results", ContentValues().apply { put("carrier", carrier); put("base_carrier", "") }, "id=?", arrayOf(id.toString()))
     }
 
-    // ---------------------------------------------------------------- サブブランドの期間ルール
+    // ---------------------------------------------------------------- SIM（アドレス帯）の判別
 
-    /** endMs = Long.MAX_VALUE は「今も使っている」 */
-    data class BrandRule(val id: Long = 0, val parent: String, val brand: String, val startMs: Long, val endMs: Long)
+    data class SimPool(val pool: String, val sim: String, val parent: String, val source: String)
 
-    fun brandRules(): List<BrandRule> = readableDatabase.rawQuery(
-        "SELECT id, parent, brand, start_ms, end_ms FROM brand_rule ORDER BY parent, start_ms", null
-    ).use { c -> buildList { while (c.moveToNext()) add(BrandRule(c.getLong(0), c.getString(1), c.getString(2), c.getLong(3), c.getLong(4))) } }
+    fun simPools(): List<SimPool> = readableDatabase.rawQuery("SELECT pool, sim, parent, source FROM sim_pool", null)
+        .use { c -> buildList { while (c.moveToNext()) add(SimPool(c.getString(0), c.getString(1), c.getString(2), c.getString(3))) } }
 
-    fun addBrandRule(r: BrandRule): Long = writableDatabase.insert("brand_rule", null, ContentValues().apply {
-        put("parent", r.parent); put("brand", r.brand); put("start_ms", r.startMs); put("end_ms", r.endMs)
-    })
-
-    fun deleteBrandRule(id: Long) {
-        writableDatabase.delete("brand_rule", "id=?", arrayOf(id.toString()))
+    fun saveSimPool(p: SimPool) {
+        writableDatabase.insertWithOnConflict("sim_pool", null, ContentValues().apply {
+            put("pool", p.pool); put("sim", p.sim); put("parent", p.parent); put("source", p.source)
+        }, SQLiteDatabase.CONFLICT_REPLACE)
     }
 
-    /** 親キャリアの結果がある期間（最初と最後の測定日時）。ルール追加時の初期値に使う */
-    fun dateRange(carrier: String): Pair<Long, Long>? = readableDatabase.rawQuery(
-        "SELECT MIN(timestamp), MAX(timestamp), COUNT(*) FROM results WHERE carrier=? OR base_carrier=?", arrayOf(carrier, carrier)
-    ).use { c -> if (c.moveToFirst() && c.getInt(2) > 0) c.getLong(0) to c.getLong(1) else null }
+    fun deleteSimPool(pool: String) {
+        writableDatabase.delete("sim_pool", "pool=?", arrayOf(pool))
+    }
 
     /**
-     * ルールをすべて当て直す。いったん元のキャリアに戻してから、期間に入る親キャリアの結果をサブブランド名にする。
-     * 戻り値：サブブランドになっている結果の件数
+     * この端末の SIM から分かったアドレス帯を記録する。手動で決めた帯は上書きしない。
+     * 戻り値：新しく記録した・変わった帯があったか
      */
-    fun applyBrandRules(): Int {
+    fun learnDevicePools(seen: List<SimPool>): Boolean {
+        val known = simPools().associateBy { it.pool }
+        var changed = false
+        for (p in seen) {
+            val old = known[p.pool]
+            if (old?.source == "user" || (old != null && old.sim == p.sim && old.parent == p.parent)) continue
+            saveSimPool(p.copy(source = "device"))
+            changed = true
+        }
+        return changed
+    }
+
+    private class MobileRow(val id: Long, val timestamp: Long, val pool: String, val prefix: String, val carrier: String, val baseCarrier: String)
+
+    private fun mobileRows(): List<MobileRow> = readableDatabase.rawQuery(
+        "SELECT id, timestamp, net_prefix, carrier, base_carrier FROM results WHERE net_prefix<>'' AND $mobileOnly", null
+    ).use { c ->
+        buildList {
+            while (c.moveToNext()) {
+                val prefix = c.getString(2)
+                add(MobileRow(c.getLong(0), c.getLong(1), CarrierGuess.poolOf(prefix), prefix, c.getString(3), c.getString(4)))
+            }
+        }
+    }
+
+    /**
+     * アドレス帯と SIM の対応をすべて当て直す。いったん元のキャリアに戻してから、
+     * 対応のある帯で IP から判定した会社（parent）のままの結果を SIM 名にする。
+     * ネットワーク単位で手で決めた対応（net_map の user）は当て直したうえで優先し、1件ずつ手で変えた結果もそのまま。
+     * 戻り値：SIM 名で表示している結果の件数
+     */
+    fun applySimPools(): Int {
         val db = writableDatabase
+        val pools = simPools().associateBy { it.pool }
+        val userPrefixes = netMaps().filter { it.source == "user" }.map { it.prefix }.toSet()
         var n = 0
         db.beginTransaction()
         try {
             db.execSQL("UPDATE results SET carrier=base_carrier, base_carrier='' WHERE base_carrier<>''")
-            for (r in brandRules()) {
-                db.compileStatement(
-                    "UPDATE results SET base_carrier=carrier, carrier=? WHERE carrier=? AND base_carrier='' AND timestamp>=? AND timestamp<?"
-                ).use { st ->
-                    st.bindString(1, r.brand); st.bindString(2, r.parent); st.bindLong(3, r.startMs); st.bindLong(4, r.endMs)
-                    n += st.executeUpdateDelete()
+            applyNetMaps()
+            db.compileStatement("UPDATE results SET base_carrier=carrier, carrier=? WHERE id=?").use { st ->
+                for (row in mobileRows()) {
+                    val rule = pools[row.pool] ?: continue
+                    if (row.prefix in userPrefixes || row.carrier != rule.parent || rule.sim == rule.parent) continue
+                    st.bindString(1, rule.sim); st.bindLong(2, row.id)
+                    st.executeUpdateDelete()
+                    n++
                 }
             }
             db.setTransactionSuccessful()
@@ -176,6 +213,25 @@ class ResultDb(context: Context, name: String = "speed_history.db") : SQLiteOpen
         }
         return n
     }
+
+    /** アドレス帯ごとの集計（設定画面の一覧用）。parent は SIM 名で置き換える前のキャリア */
+    data class PoolStat(val pool: String, val parent: String, val shown: String, val count: Int, val firstMs: Long, val lastMs: Long)
+
+    fun poolStats(): List<PoolStat> = mobileRows().filter { it.pool.isNotEmpty() }.groupBy { it.pool }.map { (pool, rows) ->
+        PoolStat(
+            pool = pool,
+            parent = rows.groupingBy { it.baseCarrier.ifBlank { it.carrier } }.eachCount().maxBy { it.value }.key,
+            shown = rows.groupingBy { it.carrier }.eachCount().maxBy { it.value }.key,
+            count = rows.size,
+            firstMs = rows.minOf { it.timestamp },
+            lastMs = rows.maxOf { it.timestamp },
+        )
+    }.sortedWith(compareBy<PoolStat> { it.parent }.thenByDescending { it.count })
+
+    /** 1件の結果の、SIM 名で置き換える前のキャリア */
+    fun baseCarrierOf(id: Long): String = readableDatabase.rawQuery(
+        "SELECT CASE WHEN base_carrier<>'' THEN base_carrier ELSE carrier END FROM results WHERE id=?", arrayOf(id.toString())
+    ).use { if (it.moveToFirst()) it.getString(0) else "" }
 
     // ---------------------------------------------------------------- ネットワークとキャリアの対応
 

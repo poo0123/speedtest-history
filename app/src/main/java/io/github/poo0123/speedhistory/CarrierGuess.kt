@@ -22,7 +22,7 @@ object CarrierGuess {
 
     val MAJOR = listOf(DOCOMO, KDDI, RAKUTEN, SOFTBANK)
 
-    /** 親会社と同じ回線・IPを使うサブブランド（IPでは見分けられないので期間ルールで指定する） */
+    /** 親会社の回線を使うサブブランド（キャリア変更の選択肢に使う） */
     val BRANDS: Map<String, List<String>> = linkedMapOf(
         KDDI to listOf("povo", "UQ mobile"),
         DOCOMO to listOf("ahamo", "irumo", "eximo"),
@@ -103,6 +103,45 @@ object CarrierGuess {
         } else {
             val g = (0 until 3).map { ((b[it * 2].toInt() and 255) shl 8) or (b[it * 2 + 1].toInt() and 255) }
             g.joinToString(":") { Integer.toHexString(it) } + "::/48"
+        }
+    }
+
+    /**
+     * ネットワークの先頭部分（prefixOf の値）→ アドレス帯（IPv6 は /36、IPv4 は /16）。
+     * KDDI などは SIM（APN）ごとに別のアドレス帯を割り当てるので、au と povo のような
+     * 同じ会社の別の SIM をこの単位で見分ける。
+     */
+    fun poolOf(prefix: String): String {
+        val a = parse(prefix.substringBefore('/')) ?: return ""
+        val b = a.address
+        return if (b.size == 4) {
+            "${b[0].toInt() and 255}.${b[1].toInt() and 255}.0.0/16"
+        } else {
+            val first = ((b[0].toInt() and 255) shl 8) or (b[1].toInt() and 255)
+            val second = ((b[2].toInt() and 255) shl 8) or (b[3].toInt() and 255)
+            val third = (b[4].toInt() and 0xF0) shl 8
+            "${Integer.toHexString(first)}:${Integer.toHexString(second)}:${Integer.toHexString(third)}::/36"
+        }
+    }
+
+    /** SIM のオペレーター名（端末の SIM 情報）→ アプリで使うキャリア名。空なら null */
+    fun simLabel(simOperatorName: String): String? {
+        val name = simOperatorName.trim()
+        val n = name.lowercase(Locale.ROOT)
+        return when {
+            name.isEmpty() -> null
+            "povo" in n -> "povo"
+            "uq" in n -> "UQ mobile"
+            "ahamo" in n -> "ahamo"
+            "irumo" in n -> "irumo"
+            "eximo" in n -> "eximo"
+            "linemo" in n -> "LINEMO"
+            "y!mobile" in n || "ymobile" in n -> "Y!mobile"
+            "docomo" in n -> DOCOMO
+            n == "au" || "kddi" in n -> KDDI
+            "rakuten" in n || "楽天" in name -> RAKUTEN
+            "softbank" in n -> SOFTBANK
+            else -> name
         }
     }
 

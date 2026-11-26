@@ -1,16 +1,65 @@
 <resources>
     <style name="Theme.SpeedHistory" parent="Theme.Material3.DayNight.NoActionBar">
-        <item name="colorPrimary">#1558B0</item>
+        <item name="colorPrimary">#1B5FAE</item>
         <item name="colorOnPrimary">#FFFFFF</item>
         <item name="colorPrimaryContainer">#D6E3FF</item>
         <item name="colorOnPrimaryContainer">#001B3E</item>
-        <item name="colorSecondaryContainer">#D8E3F8</item>
-        <item name="colorOnSecondaryContainer">#111C2B</item>
+        <item name="colorSecondary">#565F71</item>
+        <item name="colorOnSecondary">#FFFFFF</item>
+        <item name="colorSecondaryContainer">#DAE2F9</item>
+        <item name="colorOnSecondaryContainer">#131C2B</item>
+        <item name="colorTertiary">#705575</item>
+        <item name="colorTertiaryContainer">#FAD8FD</item>
+        <item name="colorError">#BA1A1A</item>
+        <item name="android:colorBackground">#F9F9FF</item>
+        <item name="colorOnBackground">#191C20</item>
+        <item name="colorSurface">#F9F9FF</item>
+        <item name="colorOnSurface">#191C20</item>
+        <item name="colorSurfaceVariant">#E0E2EC</item>
+        <item name="colorOnSurfaceVariant">#44474E</item>
+        <item name="colorOutline">#74777F</item>
+        <item name="colorOutlineVariant">#C4C6D0</item>
+        <item name="colorSurfaceContainerLowest">#FFFFFF</item>
+        <item name="colorSurfaceContainerLow">#F3F3FA</item>
+        <item name="colorSurfaceContainer">#EDEDF4</item>
+        <item name="colorSurfaceContainerHigh">#E7E8EE</item>
+        <item name="colorSurfaceContainerHighest">#E2E2E9</item>
     </style>
     <style name="Theme.SpeedHistory.Transparent" parent="Theme.SpeedHistory">
         <item name="android:windowIsTranslucent">true</item>
         <item name="android:windowBackground">@android:color/transparent</item>
         <item name="android:windowNoTitle">true</item>
         <item name="android:backgroundDimEnabled">false</item>
+    </style>
+
+    <!-- 設定画面の見出し・行 -->
+    <style name="SettingsHeader">
+        <item name="android:layout_width">match_parent</item>
+        <item name="android:layout_height">wrap_content</item>
+        <item name="android:layout_marginTop">20dp</item>
+        <item name="android:layout_marginBottom">8dp</item>
+        <item name="android:paddingHorizontal">4dp</item>
+        <item name="android:textAppearance">?attr/textAppearanceTitleSmall</item>
+        <item name="android:textColor">?attr/colorPrimary</item>
+    </style>
+    <style name="SettingsRow">
+        <item name="android:layout_width">match_parent</item>
+        <item name="android:layout_height">wrap_content</item>
+        <item name="android:minHeight">52dp</item>
+        <item name="android:gravity">center_vertical</item>
+        <item name="android:paddingHorizontal">16dp</item>
+        <item name="android:paddingVertical">12dp</item>
+        <item name="android:background">?attr/selectableItemBackground</item>
+        <item name="android:textAppearance">?attr/textAppearanceBodyLarge</item>
+        <item name="android:drawablePadding">16dp</item>
+        <item name="drawableTint">?attr/colorOnSurfaceVariant</item>
+    </style>
+    <style name="FilterLabel">
+        <item name="android:layout_width">wrap_content</item>
+        <item name="android:layout_height">wrap_content</item>
+        <item name="android:layout_marginTop">16dp</item>
+        <item name="android:layout_marginBottom">4dp</item>
+        <item name="android:textAppearance">?attr/textAppearanceLabelLarge</item>
+        <item name="android:textColor">?attr/colorOnSurfaceVariant</item>
     </style>
 </resources>

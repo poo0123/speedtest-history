@@ -4,14 +4,16 @@
     android:id="@+id/root"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="?android:attr/colorBackground"
+    android:background="?attr/colorSurface"
     android:orientation="vertical">
 
+    <!-- 統計・設定のときだけ表示する見出し -->
     <com.google.android.material.appbar.MaterialToolbar
         android:id="@+id/toolbar"
         android:layout_width="match_parent"
         android:layout_height="?attr/actionBarSize"
-        app:title="@string/app_name" />
+        android:visibility="gone"
+        app:titleTextAppearance="?attr/textAppearanceTitleLarge" />
 
     <!-- 履歴・地図で共通の検索条件 -->
     <LinearLayout
@@ -19,138 +21,76 @@
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:orientation="vertical"
-        android:paddingHorizontal="12dp">
-
-        <com.google.android.material.textfield.TextInputLayout
-            android:id="@+id/searchLayout"
-            style="@style/Widget.Material3.TextInputLayout.OutlinedBox.Dense"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:hint="キーワード（地名・キャリア・メモ）"
-            app:endIconMode="clear_text"
-            app:startIconDrawable="@drawable/ic_search">
-
-            <com.google.android.material.textfield.TextInputEditText
-                android:id="@+id/searchEdit"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:imeOptions="actionSearch"
-                android:inputType="text"
-                android:maxLines="1" />
-        </com.google.android.material.textfield.TextInputLayout>
+        android:paddingTop="8dp">
 
         <LinearLayout
-            android:id="@+id/chipRows"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:orientation="vertical">
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
+            android:paddingHorizontal="12dp">
 
-        <HorizontalScrollView
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:scrollbars="none">
+            <com.google.android.material.textfield.TextInputLayout
+                android:id="@+id/searchLayout"
+                style="@style/Widget.Material3.TextInputLayout.OutlinedBox.Dense"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                app:boxBackgroundColor="?attr/colorSurfaceContainerHigh"
+                app:boxCornerRadiusBottomEnd="28dp"
+                app:boxCornerRadiusBottomStart="28dp"
+                app:boxCornerRadiusTopEnd="28dp"
+                app:boxCornerRadiusTopStart="28dp"
+                app:boxStrokeWidth="0dp"
+                app:boxStrokeWidthFocused="1dp"
+                app:endIconMode="clear_text"
+                app:hintEnabled="false"
+                app:startIconDrawable="@drawable/ic_search">
 
-            <LinearLayout
+                <com.google.android.material.textfield.TextInputEditText
+                    android:id="@+id/searchEdit"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:hint="地名・キャリア・メモ"
+                    android:imeOptions="actionSearch"
+                    android:inputType="text"
+                    android:maxLines="1" />
+            </com.google.android.material.textfield.TextInputLayout>
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/filterButton"
+                style="@style/Widget.Material3.Button.TonalButton.Icon"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:gravity="center_vertical"
-                android:orientation="horizontal">
-
-                <TextView
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:layout_marginEnd="6dp"
-                    android:text="キャリア"
-                    android:textAppearance="?attr/textAppearanceLabelMedium" />
-
-                <com.google.android.material.chip.ChipGroup
-                    android:id="@+id/carrierChips"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    app:chipSpacingHorizontal="6dp"
-                    app:singleLine="true" />
-            </LinearLayout>
-        </HorizontalScrollView>
-
-        <HorizontalScrollView
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:scrollbars="none">
-
-            <LinearLayout
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:gravity="center_vertical"
-                android:orientation="horizontal">
-
-                <TextView
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:layout_marginEnd="6dp"
-                    android:text="回線"
-                    android:textAppearance="?attr/textAppearanceLabelMedium" />
-
-                <com.google.android.material.chip.ChipGroup
-                    android:id="@+id/connChips"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    app:chipSpacingHorizontal="6dp"
-                    app:singleLine="true" />
-            </LinearLayout>
-        </HorizontalScrollView>
-
-        <HorizontalScrollView
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:scrollbars="none">
-
-            <LinearLayout
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:gravity="center_vertical"
-                android:orientation="horizontal">
-
-                <TextView
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:layout_marginEnd="6dp"
-                    android:text="期間"
-                    android:textAppearance="?attr/textAppearanceLabelMedium" />
-
-                <com.google.android.material.chip.ChipGroup
-                    android:id="@+id/periodChips"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    app:chipSpacingHorizontal="6dp"
-                    app:selectionRequired="true"
-                    app:singleLine="true"
-                    app:singleSelection="true" />
-
-                <com.google.android.material.chip.Chip
-                    android:id="@+id/sortChip"
-                    style="@style/Widget.Material3.Chip.Assist"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:layout_marginStart="12dp"
-                    android:text="新しい順" />
-
-                <com.google.android.material.chip.Chip
-                    android:id="@+id/minSpeedChip"
-                    style="@style/Widget.Material3.Chip.Assist"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:layout_marginStart="6dp"
-                    android:text="下り下限なし" />
-            </LinearLayout>
-        </HorizontalScrollView>
+                android:layout_marginStart="8dp"
+                android:text="絞り込み"
+                app:icon="@drawable/ic_filter" />
         </LinearLayout>
+
+        <HorizontalScrollView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="4dp"
+            android:clipToPadding="false"
+            android:paddingHorizontal="12dp"
+            android:scrollbars="none">
+
+            <com.google.android.material.chip.ChipGroup
+                android:id="@+id/carrierChips"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                app:chipSpacingHorizontal="6dp"
+                app:singleLine="true" />
+        </HorizontalScrollView>
 
         <TextView
             android:id="@+id/summaryText"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:paddingVertical="4dp"
-            android:textAppearance="?attr/textAppearanceBodySmall" />
+            android:paddingHorizontal="16dp"
+            android:paddingBottom="6dp"
+            android:textAppearance="?attr/textAppearanceBodySmall"
+            android:textColor="?attr/colorOnSurfaceVariant" />
     </LinearLayout>
 
     <FrameLayout
@@ -172,7 +112,7 @@
                 android:layout_weight="2"
                 android:orientation="vertical">
 
-                <!-- 2画面表示のときは絞り込みパネルをここ（一覧の上）に移す -->
+                <!-- 2画面表示のときは検索条件をここ（一覧の上）に移す -->
                 <FrameLayout
                     android:id="@+id/historyHeader"
                     android:layout_width="match_parent"
@@ -188,7 +128,8 @@
                         android:layout_width="match_parent"
                         android:layout_height="match_parent"
                         android:clipToPadding="false"
-                        android:paddingBottom="8dp" />
+                        android:paddingTop="2dp"
+                        android:paddingBottom="12dp" />
 
                     <TextView
                         android:id="@+id/emptyText"
@@ -198,7 +139,8 @@
                         android:gravity="center"
                         android:lineSpacingMultiplier="1.3"
                         android:padding="24dp"
-                        android:text="条件に合う履歴がありません"
+                        android:textAppearance="?attr/textAppearanceBodyLarge"
+                        android:textColor="?attr/colorOnSurfaceVariant"
                         android:visibility="gone" />
                 </FrameLayout>
             </LinearLayout>
@@ -222,83 +164,96 @@
                     android:layout_width="match_parent"
                     android:layout_height="match_parent" />
 
-                <com.google.android.material.button.MaterialButtonToggleGroup
-                    android:id="@+id/metricToggle"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:layout_gravity="top|center_horizontal"
-                    android:layout_marginTop="8dp"
-                    app:selectionRequired="true"
-                    app:singleSelection="true">
+                <!-- 地図の上に重ねる操作部品（全画面のときはカメラの穴を避ける余白をここに付ける） -->
+                <FrameLayout
+                    android:id="@+id/mapOverlay"
+                    android:layout_width="match_parent"
+                    android:layout_height="match_parent">
 
-                    <Button
-                        android:id="@+id/metricDown"
-                        style="@style/Widget.Material3.Button.OutlinedButton"
+                    <LinearLayout
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:backgroundTint="@color/toggle_bg"
-                        android:text="下り" />
+                        android:layout_gravity="top|start"
+                        android:layout_margin="12dp"
+                        android:orientation="vertical">
 
-                    <Button
-                        android:id="@+id/metricUp"
-                        style="@style/Widget.Material3.Button.OutlinedButton"
+                        <com.google.android.material.button.MaterialButtonToggleGroup
+                            android:id="@+id/metricToggle"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            app:selectionRequired="true"
+                            app:singleSelection="true">
+
+                            <Button
+                                android:id="@+id/metricDown"
+                                style="@style/Widget.Material3.Button.OutlinedButton"
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:backgroundTint="@color/toggle_bg"
+                                android:text="下り" />
+
+                            <Button
+                                android:id="@+id/metricUp"
+                                style="@style/Widget.Material3.Button.OutlinedButton"
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:backgroundTint="@color/toggle_bg"
+                                android:text="上り" />
+
+                            <Button
+                                android:id="@+id/metricPing"
+                                style="@style/Widget.Material3.Button.OutlinedButton"
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:backgroundTint="@color/toggle_bg"
+                                android:text="Ping" />
+                        </com.google.android.material.button.MaterialButtonToggleGroup>
+
+                        <TextView
+                            android:id="@+id/mapInfo"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="8dp"
+                            android:background="@drawable/bg_panel"
+                            android:paddingHorizontal="10dp"
+                            android:paddingVertical="6dp"
+                            android:textAppearance="?attr/textAppearanceLabelMedium" />
+                    </LinearLayout>
+
+                    <com.google.android.material.floatingactionbutton.FloatingActionButton
+                        android:id="@+id/fullscreenButton"
+                        style="@style/Widget.Material3.FloatingActionButton.Small.Surface"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:backgroundTint="@color/toggle_bg"
-                        android:text="上り" />
+                        android:layout_gravity="top|end"
+                        android:layout_margin="12dp"
+                        android:contentDescription="地図を全画面で表示"
+                        app:srcCompat="@drawable/ic_fullscreen" />
 
-                    <Button
-                        android:id="@+id/metricPing"
-                        style="@style/Widget.Material3.Button.OutlinedButton"
+                    <LinearLayout
+                        android:id="@+id/legend"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:backgroundTint="@color/toggle_bg"
-                        android:text="Ping" />
-                </com.google.android.material.button.MaterialButtonToggleGroup>
+                        android:layout_gravity="bottom|start"
+                        android:layout_marginStart="12dp"
+                        android:layout_marginBottom="28dp"
+                        android:background="@drawable/bg_panel"
+                        android:orientation="vertical"
+                        android:paddingHorizontal="10dp"
+                        android:paddingVertical="8dp" />
 
-                <TextView
-                    android:id="@+id/mapInfo"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:layout_gravity="top|start"
-                    android:layout_marginStart="8dp"
-                    android:layout_marginTop="64dp"
-                    android:background="@drawable/bg_panel"
-                    android:padding="6dp"
-                    android:textAppearance="?attr/textAppearanceBodySmall" />
-
-                <LinearLayout
-                    android:id="@+id/legend"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:layout_gravity="bottom|start"
-                    android:layout_marginStart="8dp"
-                    android:layout_marginBottom="24dp"
-                    android:background="@drawable/bg_panel"
-                    android:orientation="vertical"
-                    android:padding="6dp" />
-
-                <TextView
-                    android:id="@+id/attribution"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:layout_gravity="bottom|end"
-                    android:background="#B3FFFFFF"
-                    android:paddingHorizontal="4dp"
-                    android:text="© OpenStreetMap contributors"
-                    android:textColor="#333333"
-                    android:textSize="10sp" />
-
-                <com.google.android.material.floatingactionbutton.FloatingActionButton
-                    android:id="@+id/fitButton"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:layout_gravity="bottom|end"
-                    android:layout_marginEnd="12dp"
-                    android:layout_marginBottom="28dp"
-                    android:contentDescription="全件が入るように表示"
-                    app:fabSize="mini"
-                    app:srcCompat="@drawable/ic_fit" />
+                    <TextView
+                        android:id="@+id/attribution"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_gravity="bottom|end"
+                        android:alpha="0.85"
+                        android:background="?attr/colorSurface"
+                        android:paddingHorizontal="4dp"
+                        android:text="© OpenStreetMap contributors"
+                        android:textColor="?attr/colorOnSurfaceVariant"
+                        android:textSize="10sp" />
+                </FrameLayout>
             </FrameLayout>
         </LinearLayout>
 
@@ -314,13 +269,20 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:orientation="vertical"
-                android:padding="12dp" />
+                android:paddingHorizontal="12dp"
+                android:paddingBottom="16dp" />
         </ScrollView>
+
+        <include
+            android:id="@+id/pageSettings"
+            layout="@layout/page_settings"
+            android:visibility="gone" />
     </FrameLayout>
 
     <com.google.android.material.bottomnavigation.BottomNavigationView
         android:id="@+id/bottomNav"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
+        app:labelVisibilityMode="labeled"
         app:menu="@menu/bottom_nav" />
 </LinearLayout>

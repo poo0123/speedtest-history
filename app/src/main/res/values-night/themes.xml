@@ -4,7 +4,25 @@
         <item name="colorOnPrimary">#003063</item>
         <item name="colorPrimaryContainer">#00468C</item>
         <item name="colorOnPrimaryContainer">#D6E3FF</item>
-        <item name="colorSecondaryContainer">#3C4758</item>
-        <item name="colorOnSecondaryContainer">#D8E3F8</item>
+        <item name="colorSecondary">#BEC6DC</item>
+        <item name="colorOnSecondary">#283141</item>
+        <item name="colorSecondaryContainer">#3E4759</item>
+        <item name="colorOnSecondaryContainer">#DAE2F9</item>
+        <item name="colorTertiary">#DDBCE0</item>
+        <item name="colorTertiaryContainer">#573E5C</item>
+        <item name="colorError">#FFB4AB</item>
+        <item name="android:colorBackground">#111318</item>
+        <item name="colorOnBackground">#E2E2E9</item>
+        <item name="colorSurface">#111318</item>
+        <item name="colorOnSurface">#E2E2E9</item>
+        <item name="colorSurfaceVariant">#44474E</item>
+        <item name="colorOnSurfaceVariant">#C4C6D0</item>
+        <item name="colorOutline">#8E9099</item>
+        <item name="colorOutlineVariant">#44474E</item>
+        <item name="colorSurfaceContainerLowest">#0C0E13</item>
+        <item name="colorSurfaceContainerLow">#191C20</item>
+        <item name="colorSurfaceContainer">#1D2024</item>
+        <item name="colorSurfaceContainerHigh">#282A2F</item>
+        <item name="colorSurfaceContainerHighest">#33353A</item>
     </style>
 </resources>
