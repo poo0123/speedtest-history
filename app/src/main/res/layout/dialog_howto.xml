@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<androidx.core.widget.NestedScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content">
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="vertical"
+        android:paddingHorizontal="20dp"
+        android:paddingTop="8dp">
+
+        <ImageView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:adjustViewBounds="true"
+            android:contentDescription="Speedtest アプリのメニューから「結果」を開き、右上の共有ボタンを押して、共有先で「Speedtest履歴」を選ぶ手順の図"
+            android:src="@drawable/howto_import" />
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="16dp"
+            android:lineSpacingMultiplier="1.25"
+            android:text="1. Speedtest（Ookla）アプリを開き、右上のメニューから「結果」を開く\n2. 結果の画面で右上の共有ボタンをタップ\n3. 共有先の一覧から「Speedtest履歴」を選ぶ\n\n・何度取り込んでも、同じ結果は重複しません。新しく測った分だけ追加されます。\n・共有先に見当たらないときは、共有画面の「その他」を開いてください。\n・CSV ファイルとして保存した場合は、「設定」タブの「CSV ファイルを選んで取り込む」から選べます。"
+            android:textAppearance="?attr/textAppearanceBodyMedium" />
+    </LinearLayout>
+</androidx.core.widget.NestedScrollView>

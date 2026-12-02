@@ -24,8 +24,9 @@ object Importer {
         val resolved = runCatching { CarrierResolver.resolve(context) }.getOrDefault(0)
         val byCarrier = parsed.rows.groupingBy { it.carrier }.eachCount()
         Log.i(MainActivity.TAG, "import: parsed=${parsed.rows.size} added=$added skipped=${parsed.skipped} resolved=$resolved carriers=$byCarrier")
-        "${added}件を取り込みました" +
-            (if (parsed.rows.size > added) "（重複 ${parsed.rows.size - added}件は除外）" else "") +
-            (if (parsed.skipped > 0) "（読めない行 ${parsed.skipped}件）" else "")
+        val duplicates = parsed.rows.size - added
+        val head = if (added == 0) "新しい結果はありませんでした（${duplicates}件はすべて取り込み済み）"
+        else "${added}件を取り込みました" + (if (duplicates > 0) "（取り込み済みの ${duplicates}件は除外）" else "")
+        head + (if (parsed.skipped > 0) "（読めない行 ${parsed.skipped}件）" else "")
     }
 }

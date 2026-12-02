@@ -147,17 +147,34 @@
                         android:paddingTop="2dp"
                         android:paddingBottom="12dp" />
 
-                    <TextView
-                        android:id="@+id/emptyText"
+                    <LinearLayout
+                        android:id="@+id/emptyBox"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:layout_gravity="center"
-                        android:gravity="center"
-                        android:lineSpacingMultiplier="1.3"
+                        android:gravity="center_horizontal"
+                        android:orientation="vertical"
                         android:padding="24dp"
-                        android:textAppearance="?attr/textAppearanceBodyLarge"
-                        android:textColor="?attr/colorOnSurfaceVariant"
-                        android:visibility="gone" />
+                        android:visibility="gone">
+
+                        <TextView
+                            android:id="@+id/emptyText"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:gravity="center"
+                            android:lineSpacingMultiplier="1.3"
+                            android:textAppearance="?attr/textAppearanceBodyLarge"
+                            android:textColor="?attr/colorOnSurfaceVariant" />
+
+                        <Button
+                            android:id="@+id/emptyHowtoButton"
+                            style="@style/Widget.Material3.Button.TonalButton"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="16dp"
+                            android:text="図で取り込み方を見る"
+                            app:icon="@drawable/ic_help" />
+                    </LinearLayout>
                 </FrameLayout>
             </LinearLayout>
 

@@ -162,6 +162,7 @@ class MainActivity : AppCompatActivity() {
 
         b.historyList.layoutManager = GridLayoutManager(this, 1)
         b.historyList.adapter = adapter
+        b.emptyHowtoButton.setOnClickListener { showHowTo() }
         b.bottomNav.setOnItemSelectedListener { showTab(it.itemId); true }
         b.navRail.setOnItemSelectedListener {
             if (b.bottomNav.selectedItemId != it.itemId) b.bottomNav.selectedItemId = it.itemId
@@ -298,15 +299,8 @@ class MainActivity : AppCompatActivity() {
     private fun showHowTo() {
         MaterialAlertDialogBuilder(this)
             .setTitle("Speedtest（Ookla）から取り込む")
-            .setMessage(
-                "1. Speedtest（Ookla）アプリを開く\n" +
-                    "2. 右上のメニュー →「結果」\n" +
-                    "3. 右上の共有ボタンをタップ\n" +
-                    "4. 共有先で「Speedtest履歴」を選ぶ\n\n" +
-                    "すでに取り込んだ結果は自動的に除外されるので、何度取り込んでも重複しません。\n\n" +
-                    "キャリアは測定時の IP アドレスから判定し、この端末の SIM（povo・au など）のアドレス帯は自動で覚えて SIM ごとに分けます。"
-            )
-            .setPositiveButton("OK", null)
+            .setView(R.layout.dialog_howto)
+            .setPositiveButton("閉じる", null)
             .show()
     }
 
@@ -493,7 +487,8 @@ class MainActivity : AppCompatActivity() {
             val conditionChanged = f != lastShownFilter
             lastShownFilter = f
             adapter.submitList(data.list) { if (conditionChanged) b.historyList.scrollToPosition(0) }
-            b.emptyText.isVisible = data.list.isEmpty()
+            b.emptyBox.isVisible = data.list.isEmpty()
+            b.emptyHowtoButton.isVisible = data.total == 0
             b.emptyText.text = if (data.total == 0) EMPTY_GUIDE else "条件に合う履歴がありません"
             b.summaryText.text = summary(data.list, data.total)
             Log.d(TAG, "query $f -> ${data.list.size}/${data.total} rows, carriers=${data.carriers}")
@@ -650,11 +645,11 @@ class MainActivity : AppCompatActivity() {
                 )
             }
             val options = mutableListOf<Pair<String, () -> Unit>>()
-            if (scope.poolCount > 1) options += "同じアドレス帯（$pool）の ${scope.poolCount}件すべて（SIM 単位）" to {
+            if (scope.poolCount > 1) options += "同じ SIM で測ったとみられる ${scope.poolCount}件すべて（アドレス帯 $pool・今後の取り込みにも適用）" to {
                 db.saveSimPool(ResultDb.SimPool(pool, carrier, scope.parent, "user"))
                 db.applySimPools()
             }
-            if (scope.netCount > 1 && scope.netCount != scope.poolCount) options += "同じネットワーク（${r.netPrefix}）の ${scope.netCount}件" to {
+            if (scope.netCount > 1 && scope.netCount != scope.poolCount) options += "同じネットワーク（${r.netPrefix}）で測った ${scope.netCount}件（今後の取り込みにも適用）" to {
                 db.saveNetMap(ResultDb.NetMap(r.netPrefix, "", carrier, "user"))
                 db.applySimPools()
             }
@@ -804,7 +799,7 @@ class MainActivity : AppCompatActivity() {
         val status = when (rule?.source) {
             "device" -> "この端末の SIM で確認済み"
             "user" -> "手動で指定"
-            else -> "未指定（IP から ${p.parent} と判定）"
+            else -> "SIM 未指定（会社名の ${p.parent} で表示中）"
         }
         val tag = SpeedStyle.carrierTag(sim)
         return LinearLayout(this).apply {

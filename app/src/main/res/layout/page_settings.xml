@@ -92,7 +92,7 @@
                     android:lineSpacingMultiplier="1.2"
                     android:paddingHorizontal="16dp"
                     android:paddingVertical="8dp"
-                    android:text="au と povo のように同じ会社の回線でも、SIM ごとに測定時のアドレス帯が分かれます。この端末に入っている SIM の帯は自動で覚えます。ほかの帯は、タップして使っていた SIM を選ぶと、その帯の結果をまとめて分けます。"
+                    android:text="au と povo のように同じ会社の回線でも、SIM が違うと測定時の IP アドレスの範囲（アドレス帯）が分かれます。この端末に入っている SIM の帯は自動で登録されます。ほかの端末で使った SIM などは、下の帯をタップして SIM を選ぶと、その帯で測った結果がまとめてその SIM の名前で表示されます。"
                     android:textAppearance="?attr/textAppearanceBodySmall"
                     android:textColor="?attr/colorOnSurfaceVariant" />
 
@@ -122,7 +122,7 @@
                     android:layout_height="wrap_content"
                     android:paddingHorizontal="16dp"
                     android:paddingBottom="8dp"
-                    android:text="表にないモバイル回線は、IP アドレスの先頭部分だけを公開の登録情報（APNIC）に問い合わせて判定します。"
+                    android:text="アプリ内の一覧で分からないモバイル回線は、IP アドレスの先頭部分だけを、IP アドレスの公開登録情報（APNIC）に問い合わせて会社名を調べます。"
                     android:textAppearance="?attr/textAppearanceBodySmall"
                     android:textColor="?attr/colorOnSurfaceVariant" />
             </LinearLayout>

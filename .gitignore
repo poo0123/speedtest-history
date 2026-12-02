@@ -6,4 +6,5 @@ local.properties
 .idea/
 *.iml
 .DS_Store
+.codex-attachments/
 !SpeedtestHistory.apk
